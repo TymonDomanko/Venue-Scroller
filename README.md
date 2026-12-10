@@ -30,7 +30,7 @@ Text, tickers and QR codes can use venue data that is filled in live:
 
 Modelled air quality uses the NSW category thresholds for 1-hour averages (PM2.5 25/50/100/300 µg/m³, PM10 50/100/200/600, ozone 6.7/10/15/20 pphm, NO2 8/12/18/24 pphm), so the categories, safety levels and actions behave the same either way.
 
-It shows quick tips, a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, thunderstorms, rain and air quality. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
+The page is a full weather scene: a sky that matches the conditions and time of day, a drawn weather icon with the temperature, today's high and low, sun-protection times and gusts, then gauges for UV, wind direction, humidity and air quality. Below those are quick tips, a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, thunderstorms, rain and air quality. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
 
 **Why not BoM?** BoM's free feeds may only be used personally or within your own organisation, and passing BoM data on to others needs a paid BoM Registered User licence. BoM has also stopped publishing its ACCESS forecast model as open data. The page says to check BoM warnings during thunderstorms.
 
@@ -45,6 +45,8 @@ Screen maker → **Safety levels**. Temperature and UV each have a list of level
 - the action shown on screen (optional) and its tips, one per line
 
 The highest level reached is used. Temperature can compare against feels-like or air temperature. **Reset to defaults** puts them back.
+
+On tall (portrait) screens it stacks into one column, and text grows to fill the screen.
 
 ## Rain radar
 

@@ -56,35 +56,6 @@ h3 { font-size: 15px; }
 .wifi .k { display: block; font-size: .5em; opacity: .7; margin-top: .4em; }
 .wifi .b { font-weight: 800; overflow-wrap: anywhere; }
 
-/* weather */
-.wxw { display: flex; overflow: hidden; }
-.wx { flex: 1; display: flex; flex-direction: column; gap: .8em; }
-.wx-f { margin-top: auto; }
-.wx .k { font-size: .7em; text-transform: none; opacity: .75; }
-.wx-h { display: flex; justify-content: space-between; align-items: center; gap: 1em; }
-.wx-h h2 { font-size: 2.3em; line-height: 1; margin: .1em 0 0; }
-.wx-s { background: var(--lv); color: #111; font-weight: 800; font-size: 1.5em; padding: .35em .9em; border-radius: 999px; white-space: nowrap; }
-.wx-ts { display: grid; gap: .6em; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); }
-.wx-ts.n4 { --n: 4; } .wx-ts.n3 { --n: 3; } .wx-ts.n2 { --n: 2; } .wx-ts.n1 { --n: 1; }
-.wx-t { background: color-mix(in srgb, currentColor 9%, transparent); border-radius: .5em; padding: .6em .8em; display: grid; gap: .1em; border-top: .3em solid var(--lv, transparent); }
-.wx-t b { font-size: 2.8em; line-height: 1; font-variant-numeric: tabular-nums; }
-.wx-t b small { font-size: .4em; font-weight: 600; }
-.wx-t span:last-child { font-size: .8em; opacity: .85; }
-.wx-tips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4em; }
-.wx-tips li { font-weight: 800; font-size: .95em; padding: .35em .8em; border-radius: 999px; color: #111; }
-.wx-tips li.heat { background: #ffb37a; }
-.wx-tips li.sun { background: #ffe066; }
-.wx-tips li.cold { background: #a9d6ff; }
-.wx-tips li.cold::before { content: '❄'; }
-.wx-tips li::before { margin-right: .35em; }
-.wx-tips li.heat::before { content: '💧'; }
-.wx-tips li.sun::before { content: '☀'; }
-.wx-a { list-style: none; margin: 0; padding: 0; display: grid; gap: .45em; align-content: start; }
-.wx-a li { display: grid; grid-template-columns: 1.8em 1fr; gap: .5em; align-items: start; padding: .45em .7em; border-left: .35em solid var(--lv); background: color-mix(in srgb, currentColor 6%, transparent); border-radius: .3em; font-size: 1.05em; line-height: 1.25; }
-.wx-a i { font-style: normal; text-align: center; }
-.wx-f { font-size: .6em; opacity: .65; }
-.wx-empty { display: grid; place-content: center; text-align: center; gap: .4em; font-size: 1.4em; opacity: .8; }
-
 /* ---------- player ---------- */
 #player { position: fixed; inset: 0; background: #000; overflow: hidden; cursor: none; }
 body.awake #player { cursor: default; }

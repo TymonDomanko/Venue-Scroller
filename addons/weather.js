@@ -80,9 +80,9 @@
       const hrs = (h.time || []).map((t, k) => [t, h.uv_index[k]]).filter(x => x[1] >= 3);
       live.wx = {
         temp: c.temperature_2m, temp_feels_like: c.apparent_temperature, humidity: c.relative_humidity_2m, precip: c.precipitation,
-        wind: { speed_kilometre: c.wind_speed_10m != null ? Math.round(c.wind_speed_10m) : null, direction: compass(c.wind_direction_10m) },
+        wind: { speed_kilometre: c.wind_speed_10m != null ? Math.round(c.wind_speed_10m) : null, direction: compass(c.wind_direction_10m), deg: c.wind_direction_10m },
         gust: { speed_kilometre: c.wind_gusts_10m != null ? Math.round(c.wind_gusts_10m) : null },
-        station: { name: 'Open-Meteo forecast' }, code: c.weather_code, uv: c.uv_index
+        station: { name: 'Open-Meteo forecast' }, code: c.weather_code, uv: c.uv_index, isDay: c.is_day !== 0
       };
       live.day = {
         short_text: WMO[c.weather_code] || 'Current conditions', code: c.weather_code,
@@ -216,7 +216,7 @@
 
   // ---------- Safety advice ----------
   const uvCat = i => i == null ? '' : i < 3 ? 'Low' : i < 6 ? 'Moderate' : i < 8 ? 'High' : i < 11 ? 'Very high' : 'Extreme';
-  const tm = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', ''); };
+  const tm = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(/\s?([ap])\.?m\.?/i, (m, x) => x.toLowerCase() + 'm'); };
 
   // Editable temperature and UV levels. sev: 0 info, 1 take care, 2 caution, 3 danger.
   // Temperature levels trigger "at or above" (heat) or "at or below" (cold) their value.
@@ -304,38 +304,173 @@
 
   // ---------- register as an add-on ----------
   const LV = ['#2e9e5b', '#f2c230', '#ff8a1f', '#e5322d'];
-  function weatherHTML(w, ctx) {
-    const esc = ctx.esc, fmtTime = ctx.fmtTime, fill = ctx.fill;
-    const safetyRules = (ctx.addonSettings('weather').safety);
-    const L = live, x = L.wx, d = L.day || {}, s = safety(L, safetyRules);
-    if (!x) {
-      const why = L.errors && (L.errors.bom || '');
-      return '<div class="wx-empty"><b>Weather unavailable</b><span>' + esc(why || 'Loading weather…') + '</span></div>';
-    }
-    const tiles = [];
-    const tile = (k, big, small, lv) => tiles.push('<div class="wx-t"' + (lv != null ? ' style="--lv:' + LV[lv] + '"' : '') + '><span class="k">' + k + '</span><b>' + big + '</b><span>' + small + '</span></div>');
-    if (w.tTemp) tile('Temperature', x.temp != null ? Math.round(x.temp) + '°' : '–', (s.temp ? esc(s.temp.name) + ' · ' : '') + 'Feels ' + (x.temp_feels_like != null ? Math.round(x.temp_feels_like) + '°' : '–') + (d.temp_max != null ? ' · max ' + d.temp_max + '°' : ''), s.temp && s.temp.sev > 0 ? +s.temp.sev : null);
-    if (w.tHum) tile('Humidity', x.humidity != null ? x.humidity + '%' : '–', x.precip ? x.precip + ' mm rain now' : 'Relative');
-    if (w.tWind) { const g = x.gust && x.gust.speed_kilometre; tile('Wind', (x.wind && x.wind.speed_kilometre != null ? x.wind.speed_kilometre : '–') + '<small> km/h</small>', ((x.wind && x.wind.direction) || '') + (g ? ' · gusts ' + g : ''), g >= 75 ? 3 : g >= 45 ? 2 : g >= 30 ? 1 : null); }
-    if (w.tUV) {
-      const u = L.uv && L.uv.index != null ? L.uv.index : null;
-      const lv = u == null ? null : u >= 11 ? 3 : u >= 8 ? 2 : u >= 3 ? 1 : 0;
-      tile('UV', u != null ? u.toFixed(0) : (d.uv && d.uv.max_index != null ? d.uv.max_index : '–'), (s.uv ? esc(s.uv.name) : u != null ? uvCat(u) : 'Max today') + (u != null && d.uv && d.uv.max_index ? ' · max ' + d.uv.max_index : '') + (L.uv && L.uv.src === 'modelled' ? ' · forecast' : ''), s.uv ? +s.uv.sev : lv);
-    }
-    if (w.tAQ) {
-      const a = L.aq;
-      if (a && a.cat) tile('Air quality', esc(a.cat), 'Main: ' + esc(a.by === 'OZONE' ? 'Ozone' : a.by || '–') + (a.src === 'modelled' ? ' · modelled' : ''), [0, 0, 1, 2, 3, 3][a.rank] != null ? [0, 0, 1, 2, 3, 3][a.rank] : null);
-      else tile('Air quality', '–', L.errors && L.errors.aq ? 'Unavailable' : 'Loading');
-    }
-    const tips = w.tips && s.tips.length ? '<ul class="wx-tips">' + s.tips.map(([k, t, c]) => '<li class="' + (c || k) + '">' + esc(t) + '</li>').join('') + '</ul>' : '';
-    const acts = w.actions ? '<ol class="wx-a">' + s.items.slice(0, tips ? 4 : 5).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + i.icon + '</i>' + esc(i.text) + '</li>').join('') + '</ol>' : '';
-    const upd = L.at ? new Date(L.at) : null;
-    const src = 'Weather: Open-Meteo.com (CC BY 4.0)' + (L.uv ? (L.uv.src === 'measured' ? ' · UV: ARPANSA ' + esc(L.uv.site) + ' (measured, indicative only)' : ' · UV: Open-Meteo forecast') : '') + (L.aq ? (L.aq.src === 'measured' ? ' · Air: NSW ' + esc(L.aq.site) + ' (measured)' : ' · Air: CAMS via Open-Meteo (modelled)') : '') + (upd ? ' · updated ' + fmtTime(upd) : '');
-    return '<div class="wx"><div class="wx-h"><div><span class="k">' + esc(fill('{city}') || 'Now') + '</span><h2>' + esc(d.short_text || 'Current conditions') + '</h2></div>' +
-      '<div class="wx-s" style="--lv:' + LV[s.level] + '">' + s.label + '</div></div>' +
-      '<div class="wx-ts n' + tiles.length + '">' + tiles.join('') + '</div>' + tips + acts + '<div class="wx-f">' + src + '</div></div>';
+  // ================= Visual design =================
+  // Weather-matched sky, big temperature with a drawn icon, four gauges, then tips and actions.
+  const SVG = (vb, body) => '<svg viewBox="' + vb + '" aria-hidden="true">' + body + '</svg>';
+  const SUN = (cx, cy, r) => '<g fill="#ffd23f">' + Array.from({ length: 8 }, (_, i) => { const a = i * Math.PI / 4; return '<rect x="' + (cx - 2.2) + '" y="' + (cy - r - 9) + '" width="4.4" height="7" rx="2.2" transform="rotate(' + (i * 45) + ' ' + cx + ' ' + cy + ')"/>'; }).join('') + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '"/></g>';
+  const MOON = (cx, cy, r) => '<path fill="#f3efe0" d="M' + (cx + r * .35) + ' ' + (cy - r) + 'a' + r + ' ' + r + ' 0 1 0 ' + (r * .65) + ' ' + (r * 1.55) + 'a' + (r * .85) + ' ' + (r * .85) + ' 0 0 1 -' + (r * .65) + ' -' + (r * 1.55) + 'z"/>';
+  const CLOUD = (dx, dy, c) => '<path fill="' + c + '" transform="translate(' + dx + ' ' + dy + ')" d="M18 46h30a11 11 0 0 0 0-22 15 15 0 0 0-28-4A12 12 0 0 0 18 46z"/>';
+  function icon(code, day) {
+    const sky = day ? SUN(26, 24, 11) : MOON(24, 24, 12);
+    if (code == null || code <= 1) return SVG('0 0 64 64', day ? SUN(32, 32, 14) : MOON(30, 32, 16));
+    if (code === 2) return SVG('0 0 64 64', sky + CLOUD(4, 6, '#f4f6f9'));
+    if (code === 3) return SVG('0 0 64 64', CLOUD(-6, -2, '#c9d1db') + CLOUD(4, 6, '#eef1f5'));
+    if (code === 45 || code === 48) return SVG('0 0 64 64', CLOUD(0, -4, '#dfe4ea') + '<g stroke="#dfe4ea" stroke-width="4" stroke-linecap="round"><path d="M12 50h40M18 58h30"/></g>');
+    if (code >= 95) return SVG('0 0 64 64', CLOUD(0, -6, '#b9c2d0') + '<path fill="#ffd23f" d="M30 40h9l-5 9h7L27 63l4-11h-6z"/>');
+    if (code >= 71 && code <= 86 && !(code >= 80 && code <= 82)) return SVG('0 0 64 64', CLOUD(0, -6, '#eef1f5') + '<g fill="#fff"><circle cx="22" cy="50" r="3"/><circle cx="34" cy="56" r="3"/><circle cx="46" cy="50" r="3"/></g>');
+    return SVG('0 0 64 64', (code >= 80 ? sky : '') + CLOUD(0, -6, '#dfe4ea') + '<g stroke="#7cc4ff" stroke-width="4" stroke-linecap="round"><path d="M22 46l-4 9M34 46l-4 9M46 46l-4 9"/></g>');
+  }
+  function sky(code, day) {
+    if (!day) return 'linear-gradient(165deg,#081430 0%,#13285a 60%,#2a3f78 100%)';
+    if (code >= 95) return 'linear-gradient(165deg,#191230 0%,#33264f 55%,#4b3a6b 100%)';
+    if (code >= 51) return 'linear-gradient(165deg,#1b2a3f 0%,#2f4561 55%,#4b6383 100%)';
+    if (code === 45 || code === 48) return 'linear-gradient(165deg,#4e5965 0%,#6f7b88 60%,#8f99a4 100%)';
+    if (code === 3) return 'linear-gradient(165deg,#33404f 0%,#4f6074 60%,#6e8096 100%)';
+    if (code === 2) return 'linear-gradient(165deg,#155aa8 0%,#3a7fc4 60%,#79a9d6 100%)';
+    return 'linear-gradient(165deg,#0d55b8 0%,#2f86d6 55%,#f0a64a 135%)';
+  }
+  const AI = { '⚠': 'warn', '🌡': 'heat', '🧥': 'cold', '💧': 'drop', '🔥': 'fire', '💨': 'wind', '☀': 'sun', '⛈': 'storm', '☔': 'rain', '😷': 'air', '✓': 'ok' };
+  const GLYPH = {
+    warn: '<path d="M12 3 2 21h20L12 3z" fill="currentColor"/><path d="M12 9v5M12 17v.5" stroke="#000" stroke-width="2.2" stroke-linecap="round"/>',
+    heat: '<path d="M10 4a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z" fill="currentColor"/>',
+    cold: '<path d="M12 2v20M3.5 7l17 10M20.5 7l-17 10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    drop: '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z" fill="currentColor"/>',
+    fire: '<path d="M12 2s5 5 5 10a5 5 0 0 1-10 0c0-2 1-4 2-5 0 2 1 3 2 3 0-4 1-6 1-8z" fill="currentColor"/>',
+    wind: '<path d="M3 9h12a3 3 0 1 0-3-3M3 15h16a3 3 0 1 1-3 3" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/>',
+    sun: '<circle cx="12" cy="12" r="5" fill="currentColor"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    storm: '<path d="M13 2 5 14h6l-2 8 8-12h-6z" fill="currentColor"/>',
+    rain: '<path d="M7 4l-3 7M13 4l-3 7M19 4l-3 7M9 13l-3 7M15 13l-3 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    air: '<path d="M4 8h11M4 12h16M4 16h9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    ok: '<path d="M4 12l5 5L20 6" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round"/>'
+  };
+  const glyph = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (GLYPH[k] || GLYPH.ok) + '</svg>';
+  const UVC = ['#3ea72d', '#fff300', '#f18b00', '#e53210', '#b567a4']; // WHO UV colours
+  const uvColour = v => UVC[v < 3 ? 0 : v < 6 ? 1 : v < 8 ? 2 : v < 11 ? 3 : 4];
+  const arc = (a0, a1, r) => { const p = a => [100 + r * Math.cos(Math.PI * (1 - a)), 100 - r * Math.sin(Math.PI * (1 - a))]; const [x0, y0] = p(a0), [x1, y1] = p(a1); return 'M' + x0.toFixed(1) + ' ' + y0.toFixed(1) + 'A' + r + ' ' + r + ' 0 0 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1); };
+
+  function uvGauge(v) {
+    const max = 14, seg = [[0, 3], [3, 6], [6, 8], [8, 11], [11, 14]];
+    const a = Math.min(max, Math.max(0, v || 0)) / max, ang = Math.PI * (1 - a);
+    return SVG('0 0 200 112', seg.map((s, i) => '<path d="' + arc(s[0] / max + .006, s[1] / max - .006, 80) + '" stroke="' + UVC[i] + '" stroke-width="18" fill="none"/>').join('') +
+      (v == null ? '' : '<line x1="100" y1="100" x2="' + (100 + 66 * Math.cos(ang)).toFixed(1) + '" y2="' + (100 - 66 * Math.sin(ang)).toFixed(1) + '" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="100" cy="100" r="9" fill="#fff"/>'));
+  }
+  function windDial(deg, gustLv) {
+    const ticks = Array.from({ length: 16 }, (_, i) => '<line x1="50" y1="6" x2="50" y2="' + (i % 4 ? 10 : 14) + '" stroke="rgba(255,255,255,.55)" stroke-width="' + (i % 4 ? 1.5 : 3) + '" transform="rotate(' + (i * 22.5) + ' 50 50)"/>').join('');
+    // arrow points the way the wind is blowing (from `deg`, towards deg + 180)
+    const arrow = deg == null ? '' : '<g transform="rotate(' + (deg + 180) + ' 50 50)"><path d="M50 18l11 20h-7v26h-8V38h-7z" fill="' + (gustLv != null ? LV[gustLv] : '#fff') + '"/></g>';
+    return SVG('0 0 100 100', '<circle cx="50" cy="50" r="44" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.35)" stroke-width="2"/>' + ticks + '<text x="50" y="27" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">N</text>' + arrow);
+  }
+  function ring(pct, colour) {
+    const r = 40, c = 2 * Math.PI * r, f = Math.max(0, Math.min(100, pct || 0)) / 100;
+    return SVG('0 0 100 100', '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="12"/><circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + colour + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + (c * f).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 50 50)"/><path d="M50 30s11 13 11 21a11 11 0 0 1-22 0c0-8 11-21 11-21z" fill="' + colour + '" opacity=".9"/>');
+  }
+  const AQCOL = ['#3ea72d', '#f2d400', '#f18b00', '#e53210', '#7e0023'];
+  function aqBar(rank) {
+    return '<div class="wv-aqbar">' + AQCOL.map((c, i) => '<i style="background:' + c + (i === rank ? ';outline:.14em solid #fff;transform:scaleY(1.5)' : ';opacity:' + (rank == null ? .5 : .45)) + '"></i>').join('') + '</div>';
   }
 
+  function visualHTML(w, ctx) {
+    const esc = ctx.esc, safetyRules = ctx.addonSettings('weather').safety;
+    const L = live, x = L.wx, d = L.day || {}, s = safety(L, safetyRules);
+    if (!x) return '<div class="wv wv-empty" style="background:' + sky(1, true) + '"><b>Weather unavailable</b><span>' + esc((L.errors && L.errors.wx) || 'Loading weather…') + '</span></div>';
+    const day = x.isDay !== false, code = x.code;
+    const cards = [];
+    const card = (title, graphic, big, small, lv) => cards.push('<div class="wv-c"' + (lv ? ' style="--lv:' + LV[lv] + '"' : '') + '><span class="wv-k">' + title + '</span><div class="wv-gfx">' + graphic + '</div><b>' + big + '</b><span class="wv-s">' + small + '</span></div>');
+    if (w.tUV) {
+      const u = L.uv && L.uv.index != null ? L.uv.index : null;
+      card('UV index', uvGauge(u), u != null ? Math.round(u) + '<i class="wv-dot" style="background:' + uvColour(u) + '"></i>' : '–', (s.uv ? esc(s.uv.name) : u != null ? uvCat(u) : '') + (d.uv && d.uv.max_index != null ? ' · max ' + d.uv.max_index : ''), s.uv && s.uv.sev ? +s.uv.sev : null);
+    }
+    if (w.tWind) {
+      const g = x.gust && x.gust.speed_kilometre, glv = g >= 75 ? 3 : g >= 45 ? 2 : g >= 30 ? 1 : null;
+      card('Wind', windDial(x.wind && x.wind.deg, glv), (x.wind && x.wind.speed_kilometre != null ? x.wind.speed_kilometre : '–') + '<small> km/h</small>', (x.wind && x.wind.direction ? 'From ' + x.wind.direction : '') + (g ? ' · gusts ' + g : ''), glv);
+    }
+    if (w.tHum) card('Humidity', ring(x.humidity, '#7cc4ff'), (x.humidity != null ? x.humidity : '–') + '<small>%</small>', x.precip ? x.precip + ' mm rain now' : d.rain && d.rain.chance != null ? d.rain.chance + '% chance of rain' : 'Relative humidity');
+    if (w.tAQ) {
+      const a = L.aq, lvl = a && a.cat ? [0, 0, 1, 2, 3, 3][a.rank] : null;
+      card('Air quality', aqBar(a && a.cat ? Math.min(4, a.rank) : null), a && a.cat ? esc(a.cat) : '–', a && a.cat ? 'Main: ' + esc(a.by === 'OZONE' ? 'Ozone' : a.by || '–') + (a.src === 'modelled' ? ' · modelled' : '') : 'Unavailable', lvl || null);
+    }
+    const tips = w.tips && s.tips.length ? '<ul class="wv-tips">' + s.tips.slice(0, 6).map(([k, t, c]) => '<li class="' + (c || k) + '">' + glyph((c || k) === 'cold' ? 'cold' : k === 'sun' ? 'sun' : 'drop') + esc(t) + '</li>').join('') + '</ul>' : '';
+    const acts = w.actions ? '<ol class="wv-a">' + s.items.slice(0, tips ? 3 : 4).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + glyph(AI[i.icon]) + '</i><span>' + esc(i.text) + '</span></li>').join('') + '</ol>' : '';
+    const upd = L.at ? new Date(L.at) : null;
+    const src = 'Weather: Open-Meteo.com (CC BY 4.0)' + (L.uv ? (L.uv.src === 'measured' ? ' · UV: ARPANSA ' + esc(L.uv.site) + ' (measured, indicative only)' : ' · UV: Open-Meteo forecast') : '') + (L.aq ? (L.aq.src === 'measured' ? ' · Air: NSW ' + esc(L.aq.site) + ' (measured)' : ' · Air: CAMS via Open-Meteo (modelled)') : '') + (upd ? ' · updated ' + ctx.fmtTime(upd) : '');
+    const place = ctx.venue.city || (ctx.venue.place || '').split(',')[0] || '';
+    // a few "today" facts to fill the left column
+    const today = [];
+    const fact = (g, t) => today.push('<li>' + glyph(g) + '<span>' + t + '</span></li>');
+    if (d.uv && d.uv.start_time) fact('sun', 'Sun protection ' + tm(d.uv.start_time) + '–' + tm(d.uv.end_time));
+    else if (d.uv && d.uv.max_index != null) fact('sun', 'UV stays low today');
+    if (d.rain && d.rain.chance != null) fact('rain', d.rain.chance + '% chance of rain');
+    if (x.gust && x.gust.speed_kilometre) fact('wind', 'Gusts to ' + x.gust.speed_kilometre + ' km/h');
+    return '<div class="wv" style="background:' + (w.skyBg === false ? 'transparent' : sky(code, day)) + '">' +
+      '<div class="wv-hero"><span class="wv-k">' + esc(place) + '</span>' +
+        '<div class="wv-now"><div class="wv-icon">' + icon(code, day) + '</div><div class="wv-temp">' + (x.temp != null ? Math.round(x.temp) : '–') + '<sup>°</sup></div></div>' +
+        '<div class="wv-cond">' + esc(d.short_text || '') + '</div>' +
+        '<div class="wv-sub">Feels like ' + (x.temp_feels_like != null ? Math.round(x.temp_feels_like) + '°' : '–') + (s.temp ? ' · ' + esc(s.temp.name) : '') + '</div>' +
+        '<div class="wv-hl">' + (d.temp_max != null ? '<span>↑ ' + d.temp_max + '°</span>' : '') + (d.temp_min != null ? '<span>↓ ' + d.temp_min + '°</span>' : '') + '</div>' +
+        '<ul class="wv-today">' + today.join('') + '</ul>' +
+        '<div class="wv-status" style="--lv:' + LV[s.level] + '">' + glyph(s.level ? 'warn' : 'ok') + s.label + '</div>' +
+      '</div>' +
+      '<div class="wv-main"><div class="wv-cards n' + cards.length + '">' + cards.join('') + '</div>' + tips + acts + '</div>' +
+      '<div class="wv-f">' + src + '</div></div>';
+  }
+
+  const VCSS = `
+.w-weather { container-type: size; }
+.w-weather .wxw { display: flex; overflow: hidden; border-radius: calc(var(--k) * 24px); }
+.wv { flex: 1; display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr); grid-template-rows: minmax(min-content, 1fr) auto; gap: .6em 1.2em; padding: 1em 1.2em .6em; color: #fff; position: relative; }
+.wv::after { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 80% at 0% 0%, rgba(255,255,255,.14), transparent 60%); pointer-events: none; }
+.wv > * { position: relative; z-index: 1; }
+.wv-empty { display: grid; place-content: center; text-align: center; gap: .4em; font-size: 1.3em; }
+.wv-k { font-size: .62em; font-weight: 700; letter-spacing: .02em; opacity: .8; }
+.wv-hero { display: flex; flex-direction: column; gap: .25em; min-width: 0; }
+.wv-now { display: flex; align-items: center; gap: .2em; margin-top: .1em; }
+.wv-icon { width: 4.6em; flex: none; filter: drop-shadow(0 .15em .3em rgba(0,0,0,.25)); }
+.wv-icon svg { display: block; width: 100%; height: auto; }
+.wv-gfx svg { display: block; }
+.wv-temp { font-size: 5.6em; font-weight: 800; line-height: .9; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.wv-temp sup { font-size: .45em; vertical-align: .9em; margin-left: .02em; }
+.wv-cond { font-size: 1.6em; font-weight: 800; line-height: 1.05; }
+.wv-sub { font-size: .9em; opacity: .9; }
+.wv-hl { display: flex; gap: .8em; font-size: 1em; font-weight: 700; }
+.wv-hl span:last-child { opacity: .75; }
+.wv-today { list-style: none; margin: .5em 0 0; padding: .55em 0 0; border-top: .05em solid rgba(255,255,255,.3); display: grid; gap: .35em; font-size: .82em; }
+.wv-today li { display: flex; align-items: center; gap: .5em; }
+.wv-today svg { width: 1.1em; height: 1.1em; flex: none; opacity: .9; }
+.wv-status { margin-top: auto; align-self: flex-start; display: inline-flex; align-items: center; gap: .35em; background: var(--lv); color: #111; font-weight: 800; font-size: 1.15em; padding: .3em .8em .3em .55em; border-radius: 99em; box-shadow: 0 .2em .6em rgba(0,0,0,.25); }
+.wv-status svg { width: 1em; height: 1em; }
+.wv-main { display: flex; flex-direction: column; gap: .55em; min-width: 0; }
+.wv-cards { display: grid; gap: .5em; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); }
+.wv-cards.n3 { --n: 3; } .wv-cards.n2 { --n: 2; } .wv-cards.n1 { --n: 1; }
+.wv-c { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .1em; padding: .5em .5em .55em; border-radius: .55em; background: rgba(255,255,255,.12); border: .06em solid rgba(255,255,255,.18); box-shadow: inset 0 .18em 0 var(--lv, transparent); }
+.wv-c .wv-k { align-self: flex-start; }
+.wv-gfx { height: 3.3em; width: 100%; display: grid; place-items: center; margin: .15em 0 .2em; }
+.wv-gfx svg { height: 100%; width: auto; max-width: 100%; }
+.wv-c b { font-size: 1.7em; line-height: 1; font-variant-numeric: tabular-nums; display: inline-flex; align-items: baseline; gap: .12em; margin-top: auto; }
+.wv-dot { width: .32em; height: .32em; border-radius: 50%; align-self: center; box-shadow: 0 0 0 .05em rgba(255,255,255,.7); }
+.wv-c b small { font-size: .45em; font-weight: 700; }
+.wv-s { font-size: .62em; opacity: .88; }
+.wv-aqbar { display: flex; gap: .14em; width: 92%; align-items: center; }
+.wv-aqbar i { flex: 1; height: .55em; border-radius: .25em; }
+.wv-tips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3em; }
+.wv-tips li { display: inline-flex; align-items: center; gap: .3em; font-weight: 800; font-size: .78em; padding: .28em .75em .28em .5em; border-radius: 99em; color: #121212; background: #ffb37a; }
+.wv-tips li.sun { background: #ffe066; } .wv-tips li.cold { background: #a9d6ff; }
+.wv-tips svg { width: 1em; height: 1em; }
+.wv-a { list-style: none; margin: 0; padding: 0; display: grid; gap: .35em; }
+.wv-a li { display: grid; grid-template-columns: 1.5em 1fr; gap: .5em; align-items: center; padding: .4em .7em .4em .5em; border-radius: .45em; background: rgba(0,0,0,.28); border-left: .3em solid var(--lv); font-size: .82em; line-height: 1.22; }
+.wv-a i { display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--lv); color: #111; }
+.wv-a i svg { width: .9em; height: .9em; }
+.wv-f { grid-column: 1 / -1; font-size: .48em; opacity: .72; }
+/* tall screens: stack everything */
+@container (max-aspect-ratio: 1/1) {
+  .wv { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; align-content: start; gap: .8em; }
+  .wv-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 1em; align-items: start; }
+  .wv-hero > .wv-k, .wv-hero > .wv-now, .wv-hero > .wv-cond, .wv-hero > .wv-sub, .wv-hero > .wv-hl { grid-column: 1; }
+  .wv-today { grid-column: 2; grid-row: 2 / span 4; margin: 0; padding: 0 0 0 1em; border-top: 0; border-left: .05em solid rgba(255,255,255,.3); align-self: center; }
+  .wv-status { grid-column: 1 / -1; margin-top: .4em; }
+  .wv-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wv-cards.n1 { grid-template-columns: 1fr; }
+}
+`;
 
   VenueScroller.addon({
     id: 'weather',
@@ -360,17 +495,18 @@
       st.safety = Object.assign(sd, st.safety);
       if (!Array.isArray(st.safety.temp)) st.safety.temp = sd.temp;
       if (!Array.isArray(st.safety.uv)) st.safety.uv = sd.uv;
-      c.pages.forEach(p => p.widgets.forEach(x => { delete x.heatTips; delete x.uvTips; }));
+      c.pages.forEach(p => p.widgets.forEach(x => { delete x.heatTips; delete x.uvTips; if (x.type === 'weather') { delete x.look; delete x.tTemp; } }));
     },
     widgets: {
       weather: {
         label: 'Weather & safety', uses: ['weather'],
-        defaults: { w: 46, h: 22, size: 34, tTemp: true, tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, tips: true, color: '' },
-        fields: [['size', 'Text size (px)', 'num'], ['tTemp', 'Temperature', 'chk'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['tips', 'Temperature & sun tips', 'chk'], ['color', 'Colour', 'color']],
-        render: (w, ctx, p) => '<div class="wxw" data-fs="' + (+w.size || 30) + '" style="font-size:calc(var(--k) * ' + (+w.size || 30) + 'px);color:' + ctx.esc(w.color || p.ink) + ';--acc:' + ctx.esc(p.accent) + '">' + weatherHTML(w, ctx) + '</div>'
+        defaults: { w: 46, h: 22, size: 34, skyBg: true, tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, tips: true, color: '' },
+        fields: [['skyBg', 'Weather-matched sky background', 'chk'], ['size', 'Text size (px)', 'num'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['tips', 'Temperature & sun tips', 'chk'], ['color', 'Colour', 'color']],
+        render: (w, ctx, p) => '<div class="wxw" data-grow="2.2" data-fs="' + (+w.size || 30) + '" style="font-size:calc(var(--k) * ' + (+w.size || 30) + 'px);color:' + ctx.esc(w.color || p.ink) + ';--acc:' + ctx.esc(p.accent) + '">' + visualHTML(w, ctx) + '</div>'
       }
     },
-    templates: { weather: { name: 'Weather & safety', make: W => [W('weather', 1, 1, 46, 25)] } }
+    css: VCSS,
+    templates: { weather: { name: 'Weather & safety', make: W => [W('weather', 0, 0, 48, 27, { size: 36 })] } }
   });
 
   window.LiveData = { configure, refresh, test, searchPlace, subscribe: f => subs.add(f), get: () => live, safety, DEFAULT_SAFETY, uvCat, geoDecode, tm };

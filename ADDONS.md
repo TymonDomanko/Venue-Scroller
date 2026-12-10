@@ -70,6 +70,8 @@ Pages fill whatever display they're on. Design as if the screen were 1920×1080,
 
 - write sizes as `calc(var(--k) * 40px)`, where `--k` is the screen's scale
 - add `data-fs="40"` to a text element, and the core will shrink it if the text would overflow its box
+- add `data-grow="2"` as well to let it grow up to 2× to fill spare room (e.g. on a portrait screen)
+- use a CSS container query on `.w-yourtype { container-type: size; }` to change layout for tall boxes
 
 ### `ctx` — helpers you get
 

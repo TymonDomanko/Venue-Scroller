@@ -268,8 +268,12 @@
     stage.style.setProperty('--k', k);
     stage.querySelectorAll('[data-fs]').forEach(el => {
       const base = +el.dataset.fs * k, box = el.closest('.w') || el.parentElement;
+      const over = () => el.scrollHeight > box.clientHeight + 1 || el.scrollWidth > box.clientWidth + 1;
       let f = 1; el.style.fontSize = base + 'px';
-      while (f > 0.3 && (el.scrollHeight > box.clientHeight + 1 || el.scrollWidth > box.clientWidth + 1)) { f -= 0.04; el.style.fontSize = base * f + 'px'; }
+      // data-grow="2": allow text to grow up to 2× to fill spare room (e.g. a tall screen)
+      const g = +el.dataset.grow || 1;
+      if (g > 1 && !over()) { while (f < g) { f = Math.min(g, f + 0.05); el.style.fontSize = base * f + 'px'; if (over()) { f -= 0.05; el.style.fontSize = base * f + 'px'; break; } } }
+      while (f > 0.3 && over()) { f -= 0.04; el.style.fontSize = base * f + 'px'; }
     });
     return k;
   }

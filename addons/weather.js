@@ -286,7 +286,6 @@
     }
     if (rh != null && temp != null) {
       if (rh >= 70 && temp >= 26) add(1, '💧', 'Humid: sweat cools you less, so slow the pace and rest more often.');
-      if (rh <= 20 && temp >= 30) add(1, '🔥', 'Hot and very dry: check today\'s fire danger rating before any hot work or open flames outdoors.');
     }
     if (gust >= 75) add(3, '💨', 'Damaging gusts: keep people clear of marquees and temporary structures, and stop all work at height.');
     else if (gust >= 45) add(2, '💨', 'Strong gusts: lower elevating work platforms (the outdoor limit is 45 km/h at the platform), take down banners and flags, secure A-frames and umbrellas.');

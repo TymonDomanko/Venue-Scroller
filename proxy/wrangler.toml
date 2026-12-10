@@ -1,0 +1,21 @@
+# Deploy with:  npx wrangler deploy   (from this folder)
+name = "venue-scroller-data"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+DAILY_LIMIT = "50000"
+# Only let your copy of the site use this worker (comma separated). Empty = any site.
+ALLOWED_ORIGINS = "https://tymondomanko.github.io"
+
+# Shared daily counter. Create it with:  npx wrangler kv namespace create COUNTER
+# then paste the id it prints below and uncomment.
+# [[kv_namespaces]]
+# binding = "COUNTER"
+# id = "paste-id-here"
+
+# Per-screen rate limit: 60 requests a minute per IP address.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }

@@ -82,8 +82,9 @@ Pages fill whatever display they're on. Design as if the screen were 1920×1080,
 | `ctx.data(id)` | latest value from a data add-on, e.g. `ctx.data('weather')` |
 | `ctx.addonSettings(id)` | a settings object for your add-on, saved with the setup and in backups |
 | `ctx.asset(src)` | URL for an uploaded image |
+| `ctx.proxy` | the data worker in use (the venue's own, else the shared one). It only forwards the sources it allows |
 | `ctx.api` | API version (currently `1`) |
 
 ### Fetching data
 
-Browsers block reading most other websites unless the site allows it (CORS). Use APIs that allow it, or a proxy (see `proxy/`). Don't put secret API keys in an add-on, because anyone can read the file.
+Browsers block reading most other websites unless the site allows it (CORS). Use APIs that allow it. The shared data worker only forwards its own built-in sources, so an add-on needing another source should ask venues to run their own worker (copy `proxy/worker.js` and add a route). Don't put secret API keys in an add-on, because anyone can read the file.

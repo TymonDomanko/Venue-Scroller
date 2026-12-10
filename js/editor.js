@@ -36,7 +36,7 @@
       $('#pages').innerHTML = S.pages.map((p, k) =>
         '<li class="' + (k === cur ? 'on' : '') + (p.enabled ? '' : ' off') + '" data-k="' + k + '">' +
         '<span class="sw" style="background:' + esc(p.bg) + ';color:' + esc(p.ink) + '">' + (k + 1) + '</span>' +
-        '<span class="nm">' + esc(p.name || 'Untitled') + '<small>' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s · ×' + p.mult + (p.enabled ? '' : ' · off') + '</small></span>' +
+        '<span class="nm">' + esc(p.name || 'Untitled') + '<small>' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s · ×' + p.mult + (p.enabled ? '' : ' · off') + (p.schedule && p.schedule.on ? ' · 🕑 ' + esc(VS.scheduleText(p)) : '') + '</small></span>' +
         '<span class="pb"><button data-a="up" title="Move up">↑</button><button data-a="dn" title="Move down">↓</button><button data-a="dup">Copy</button><button data-a="del" class="danger">Delete</button></span></li>').join('');
     }
     function renderStage() {
@@ -57,6 +57,18 @@
       const t = { num: 'number', color: 'color', time: 'time', datetime: 'datetime-local' }[kind] || 'text';
       return '<label for="' + id + '">' + label + '<input id="' + id + '" type="' + t + '" data-k="' + k + '" value="' + esc(v) + '"' + (kind === 'num' ? ' step="any"' : '') + '></label>';
     }
+    function scheduleHTML(p) {
+      const sc = p.schedule || {}, D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], order = [1, 2, 3, 4, 5, 6, 0];
+      const now = VS.pageActive(p, S);
+      return '<fieldset class="sched"><legend>When to show</legend>' +
+        '<label class="row" for="f-sch-on">Only at certain times<input type="checkbox" id="f-sch-on" data-sch="on"' + (sc.on ? ' checked' : '') + '></label>' +
+        (sc.on ? '<div class="days" role="group" aria-label="Days">' + order.map(i => '<label><input type="checkbox" data-sch="d' + i + '"' + (sc.days && sc.days[i] ? ' checked' : '') + '>' + D[i] + '</label>').join('') + '</div>' +
+          '<p class="hint">No days ticked means every day.</p>' +
+          '<div class="pos two"><label>From<input type="time" data-sch="from" value="' + esc(sc.from || '') + '"></label><label>Until<input type="time" data-sch="to" value="' + esc(sc.to || '') + '"></label></div>' +
+          '<div class="pos two"><label>Start date<input type="date" data-sch="start" value="' + esc(sc.start || '') + '"></label><label>End date<input type="date" data-sch="end" value="' + esc(sc.end || '') + '"></label></div>' +
+          '<p class="hint" id="schNow">' + esc(VS.scheduleText(p)) + ' · ' + (now ? 'showing now' : 'not showing right now') + ' (venue time)</p>' : '') +
+        '</fieldset>';
+    }
     function renderInsp() {
       const p = page(), w = widget(), el = $('#insp');
       if (!p) { el.innerHTML = '<p class="hint">Add a page to start.</p>'; return; }
@@ -74,6 +86,7 @@
           field(p, ['name', 'Name', 'text']) +
           '<label for="f-mult">Time multiplier <b id="multOut">×' + p.mult + ' = ' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s</b><input id="f-mult" type="range" min="0.25" max="5" step="0.25" data-k="mult" value="' + p.mult + '"></label>' +
           field(p, ['enabled', 'Show this page', 'chk']) +
+          scheduleHTML(p) +
           field(p, ['bg', 'Background', 'color']) + field(p, ['ink', 'Text colour', 'color']) + field(p, ['accent', 'Accent', 'color']) +
           field(p, ['font', 'Font', 'sel', ['Archivo', 'Bebas Neue', 'DM Serif Display', 'Space Grotesk']]) +
           '<p class="hint">Click a widget on the page to edit it, or add one from the bar above the page.</p>';
@@ -93,6 +106,16 @@
 
     // --- inspector input ---
     $('#insp').addEventListener('input', e => {
+      const sk = e.target.dataset.sch;
+      if (sk) {
+        const p = page(); snapshot();
+        const sc = p.schedule = p.schedule || { on: false, days: [false, false, false, false, false, false, false], from: '', to: '', start: '', end: '' };
+        if (sk === 'on') { sc.on = e.target.checked; changed(false); renderInsp(); return; }
+        if (/^d\d$/.test(sk)) sc.days[+sk.slice(1)] = e.target.checked; else sc[sk] = e.target.value;
+        changed(false);
+        const n = $('#schNow'); if (n) n.textContent = VS.scheduleText(p) + ' · ' + (VS.pageActive(p, S) ? 'showing now' : 'not showing right now') + ' (venue time)';
+        return;
+      }
       const k = e.target.dataset.k; if (!k || e.target.dataset.img) return;
       const o = $('#insp').dataset.mode === 'w' ? widget() : page(); if (!o) return;
       snapshot();
@@ -216,35 +239,37 @@
       for (const el of fv.elements) if (el.name && el.name in S.venue) el.value = S.venue[el.name] || '';
       renderBackups();
       $('#sampleNote').hidden = !S.venue.sample;
-      $('#locNow').textContent = S.venue.geohash ? 'Using BoM location: ' + (S.venue.place || S.venue.geohash) : 'No weather location set yet.';
+      $('#locNow').textContent = S.venue.lat != null && S.venue.lat !== '' ? 'Using: ' + (S.venue.place || (S.venue.lat + ', ' + S.venue.lon)) : 'No weather location set yet.';
+      $('#omKey').value = VS.ctx().addonSettings('weather').openMeteoKey || '';
       $('#locRes').innerHTML = ''; $('#testRes').innerHTML = '';
       dlg.showModal();
     };
     fv.addEventListener('input', e => {
+      if (e.target.id === 'omKey') { snapshot(); VS.ctx().addonSettings('weather').openMeteoKey = e.target.value.trim(); VS.restartProviders(); changed(false); return; }
       if (!e.target.name || !(e.target.name in S.venue)) return;
       snapshot(); S.venue[e.target.name] = e.target.value.trim(); S.venue.sample = false;
       if (e.target.name === 'proxy') VS.restartProviders();
       changed(false); $('#venueLabel').textContent = S.venue.name;
     });
     async function locSearch() {
-      const q = $('#locQ').value.trim(); if (!q) return;
-      $('#locRes').innerHTML = '<li>Searching BoM…</li>';
+      const q = $('#locQ').value.trim(); if (!q || !window.LiveData) return;
+      $('#locRes').innerHTML = '<li>Searching…</li>';
       try {
-        const r = await LiveData.searchBom(q);
-        $('#locRes').innerHTML = r.length ? r.slice(0, 8).map(x => '<li><button type="button" data-gh="' + esc(x.geohash) + '" data-nm="' + esc(x.name + ' ' + x.state + ' ' + (x.postcode || '')) + '">' + esc(x.name) + ', ' + esc(x.state) + ' ' + esc(x.postcode || '') + '</button></li>').join('') : '<li>No places found.</li>';
-      } catch (err) { $('#locRes').innerHTML = '<li>Could not reach BoM (' + esc(err.message) + '). Set up the data proxy, then try again.</li>'; }
+        const r = await LiveData.searchPlace(q);
+        $('#locRes').innerHTML = r.length ? r.map(x => { const nm = x.name + ', ' + x.state + (x.postcode ? ' ' + x.postcode : ''); return '<li><button type="button" data-lat="' + x.lat + '" data-lon="' + x.lon + '" data-nm="' + esc(nm) + '">' + esc(nm) + '</button></li>'; }).join('') : '<li>No places found.</li>';
+      } catch (err) { $('#locRes').innerHTML = '<li>Could not search (' + esc(err.message) + ').</li>'; }
     }
     $('#locGo').onclick = locSearch;
     $('#locQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); locSearch(); } });
     $('#locRes').addEventListener('click', e => {
-      const b = e.target.closest('[data-gh]'); if (!b) return;
-      snapshot(); S.venue.geohash = b.dataset.gh; S.venue.place = b.dataset.nm.trim();
-      $('#locNow').textContent = 'Using BoM location: ' + S.venue.place;
+      const b = e.target.closest('[data-lat]'); if (!b) return;
+      snapshot(); S.venue.lat = +b.dataset.lat; S.venue.lon = +b.dataset.lon; S.venue.place = b.dataset.nm; delete S.venue.geohash;
+      $('#locNow').textContent = 'Using: ' + S.venue.place;
       VS.restartProviders(); changed(false);
     });
     $('#bTest').onclick = async () => {
       $('#testRes').innerHTML = '<li>Testing…</li>';
-      const r = await LiveData.test();
+      const r = await LiveData.test(VS.ctx().proxy);
       $('#testRes').innerHTML = r.map(([n, ok, m]) => '<li class="' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓ ' : '✕ ') + esc(n) + ': ' + esc(m) + '</li>').join('');
     };
     // --- safety levels ---

@@ -186,3 +186,9 @@ dialog menu { position: sticky; bottom: -22px; background: #fff; padding: 12px 0
 .adlist .url { overflow-wrap: anywhere; }
 .adlist .ok { color: var(--ok); } .adlist .bad { color: var(--bad); }
 body:not([data-route]) #player { position: fixed; }
+.sched { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 4px; margin: 0 0 12px; }
+.sched legend { font-size: 13px; color: var(--mute); padding: 0 4px; }
+.days { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.days label { display: flex; flex-direction: row; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 0; color: var(--ink); font-size: 13px; cursor: pointer; }
+.days input { width: 16px; height: 16px; }
+.pos.two { grid-template-columns: 1fr 1fr; }

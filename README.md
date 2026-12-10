@@ -20,11 +20,15 @@ Text, tickers and QR codes can use venue data that is filled in live:
 
 ## Weather & safety page
 
-- **Weather**: Bureau of Meteorology (temperature, feels-like, humidity, wind and gusts, daily forecast, UV forecast, fire danger, warnings)
-- **Live UV**: ARPANSA's real-time UV network (nearest monitoring city)
-- **Air quality**: NSW air-quality monitoring network (nearest station within 60 km; NSW only)
+| Data | Source | Licence / terms | How it's fetched |
+|---|---|---|---|
+| Temperature, feels-like, humidity, wind, gusts, conditions, today's max, rain chance, UV forecast | [Open-Meteo](https://open-meteo.com) | CC BY 4.0. Free for non-commercial use (under 10,000 calls a day). **Businesses need an Open-Meteo API key** (Venue & data → Commercial use) | straight from the browser |
+| Live UV | ARPANSA real-time UV network | free for app developers, with a reliance disclaimer ("indicative only" on screen) | through the data worker |
+| Air quality | NSW air-quality monitoring network (NSW only) | CC BY 3.0 AU | through the data worker |
 
-It shows quick tips, a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, fire danger, rain, air quality and active BoM warnings. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
+It shows quick tips, a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, thunderstorms, rain and air quality. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
+
+**Why not BoM?** BoM's free feeds may only be used personally or within your own organisation, and passing BoM data on to others needs a paid BoM Registered User licence. BoM has also stopped publishing its ACCESS forecast model as open data. The page says to check BoM warnings during thunderstorms.
 
 The advice is general guidance. Always follow official BoM warnings, emergency services and your site's own safety procedures.
 
@@ -36,29 +40,39 @@ Screen maker → **Safety levels**. Temperature and UV each have a list of level
 - a name (e.g. "Very hot") and a severity: **Info** (tips only), **Take care**, **Caution** or **Danger**, which sets the page's status colour
 - the action shown on screen (optional) and its tips, one per line
 
-The highest level reached is used. Temperature can compare against feels-like or air temperature. The defaults are Warm 26°, Hot 30°, Very hot 35°, Extreme heat 40° and Cold 8°, plus UV Moderate 3, High 6, Very high 8 and Extreme 11. **Reset to defaults** puts them back.
+The highest level reached is used. Temperature can compare against feels-like or air temperature. **Reset to defaults** puts them back.
 
-### Setting the location
+## Rain radar
 
-Screen maker → **Venue & data** → search your suburb under *Weather location (BoM)*.
+The **Rain radar** widget and page show the last ~2 hours of rain radar as a loop over an OpenStreetMap base map, centred on the venue with a marker.
 
-### The data proxy (usually needed)
+- Source: [RainViewer](https://www.rainviewer.com/api.html). Its free service is for **personal and educational use only**, zooms to level 7 at most (about city level) and allows about 100 requests a minute per screen, which is why the loop defaults to 6 frames. It's credited on screen.
+- RainViewer has no paid plan for this any more. Businesses wanting radar can run a RainViewer-compatible server such as LibreWXR and point the radar add-on at it (`addonSettings.radar.metaUrl`).
 
-Browsers block a web page from reading another site's data unless that site allows it. The BoM, ARPANSA and NSW feeds may not allow it, so this repo includes a tiny proxy that fetches **only those three feeds** and caches them for 5 minutes.
+## Scheduling pages
 
-**Option A: Cloudflare Worker (free)**
-1. Cloudflare dashboard → Workers & Pages → Create → *Hello World* worker.
-2. Replace its code with `proxy/worker.js` and deploy.
-3. Paste the worker URL (e.g. `https://venue-data.you.workers.dev`) into **Venue & data → Data proxy URL**, then press **Test data sources**.
+Each page can be set to show **only at certain times**: page settings → *When to show*. Pick days (none ticked = every day), a from/until time (overnight slots like 22:00–02:00 work), and an optional start and end date. Times use the venue's time zone. Pages outside their time are skipped, and if nothing is scheduled the screen says so and checks again every 30 seconds.
 
-**Option B: your own server (Node 18+ or Docker)**
+## The shared data worker
+
+One small Cloudflare Worker (`proxy/worker.js`) serves every venue's live UV and air quality. Weather and radar don't use it.
+
+- It only forwards ARPANSA UV and the NSW air-quality API. Any other address gets a 404.
+- **Daily limit**: `DAILY_LIMIT` (default **50,000**). After that it answers "limit reached" until midnight UTC. `/status` shows today's count.
+- `ALLOWED_ORIGINS` stops other websites using it. Responses are cached for 5 minutes, and an optional rate limit allows 60 requests a minute per screen.
+
+**Requests per screen**: about 2 every 10 minutes (UV + air quality), so **~290 a day** for a screen running 24 hours, whatever pages it shows. 50,000 a day covers about 170 screens, and Cloudflare's free plan (100,000) about 340. An open screen maker adds the same while it's open.
+
+### Deploy it (once, by the site owner)
+
 ```sh
-docker run -d --name venue-proxy --restart unless-stopped -p 8787:8787 \
-  -v /path/to/Venue-Scroller/proxy:/app node:20-alpine node /app/server.mjs
+cd proxy
+npx wrangler login
+npx wrangler kv namespace create COUNTER     # paste the id into wrangler.toml and uncomment that block
+npx wrangler deploy
 ```
-Then use `http://<server-ip>:8787` as the proxy URL. Use HTTPS (for example through a reverse proxy) if the signage page is served over HTTPS.
 
-BoM's location API is the one its own website uses. It is not an official public API, and BoM asks people to get permission before reusing it. For commercial use, contact BoM or use their registered data feeds.
+Then put the worker's address in `js/config.js` (`sharedProxy`) and commit. A venue can use its own worker instead: deploy the same folder to their account, or run `node proxy/server.mjs` on a home server, and paste its address under **Venue & data → Your own data worker**.
 
 ## Saving and backups
 
@@ -78,8 +92,10 @@ js/core.js             shared core: add-on registry, data, config, storage, back
 js/screen.js           player
 js/editor.js           screen maker
 addons/basics.js       built-in widgets and page templates
-addons/weather.js      built-in Weather & safety (BoM, ARPANSA UV, NSW air quality)
+addons/weather.js      built-in Weather & safety (Open-Meteo, ARPANSA UV, NSW air quality)
+addons/radar.js        built-in Rain radar (RainViewer)
+js/config.js           site settings (shared data worker address)
 addons/example-rotator.js   example add-on to copy
 css/app.css
-proxy/                 CORS proxy for the weather feeds (Cloudflare Worker or Node)
+proxy/                 shared data worker (Cloudflare Worker, or Node for self-hosting)
 ```

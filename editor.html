@@ -68,13 +68,16 @@
       <label>Wi-Fi password<input name="wifiPass"></label>
       <label>Time zone<input name="tz" placeholder="Australia/Sydney"></label>
     </div>
-    <h3>Weather location (BoM)</h3>
-    <div class="search"><input id="locQ" placeholder="Suburb or postcode, e.g. Epping"><button type="button" id="locGo">Search BoM</button></div>
+    <h3>Weather location</h3>
+    <div class="search"><input id="locQ" placeholder="Suburb or town, e.g. Epping"><button type="button" id="locGo">Search</button></div>
     <ul id="locRes"></ul>
     <p id="locNow" class="hint"></p>
     <h3>Data connection</h3>
-    <label>Data proxy URL (optional)<input name="proxy" placeholder="https://venue-data.yourname.workers.dev"></label>
-    <p class="hint">Browsers can't always read BoM, ARPANSA and NSW air-quality feeds directly. If the test below fails, set up the small proxy in <code>proxy/</code> (see README) and paste its address here.</p>
+    <p class="hint">Weather comes straight from Open-Meteo. Live UV (ARPANSA) and air quality (NSW) go through a small data worker, because browsers can't read them directly. The shared worker is used unless you set your own here.</p>
+    <label>Your own data worker (optional)<input name="proxy" placeholder="https://venue-data.yourname.workers.dev"></label>
+    <h3>Commercial use</h3>
+    <p class="hint">Open-Meteo's free service is for non-commercial use (for example community groups and personal use). Businesses need an Open-Meteo API subscription: paste its key here. RainViewer radar is free for personal and educational use only.</p>
+    <label>Open-Meteo API key (businesses)<input id="omKey" autocomplete="off" placeholder="Leave empty for non-commercial use"></label>
     <button type="button" id="bTest">Test data sources</button>
     <ul id="testRes" class="hint"></ul>
     <h3>Backups</h3>
@@ -117,10 +120,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="js/config.js"></script>
 <script src="js/core.js"></script>
 <!-- built-in add-ons: they use the same API as add-ons loaded by URL -->
 <script src="addons/basics.js" data-builtin="1"></script>
 <script src="addons/weather.js" data-builtin="1"></script>
+<script src="addons/radar.js" data-builtin="1"></script>
 <script src="js/editor.js"></script>
 </body>
 </html>

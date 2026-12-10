@@ -82,7 +82,7 @@
     const keys = ['welcome', 'weather', 'schedule', 'wifi'].filter(k => templates[k]);
     return {
       v: 2, saved: 0,
-      venue: { sample: true, name: 'Harbourside Hall', address: '12 Wharf Road', city: 'Pyrmont NSW', phone: '02 9000 0000', website: 'harbourside.example', wifiName: 'Harbourside-Guest', wifiPass: 'welcome2026', tz: 'Australia/Sydney', geohash: '', place: '', proxy: '' },
+      venue: { sample: true, name: 'Harbourside Hall', address: '12 Wharf Road', city: 'Pyrmont NSW', phone: '02 9000 0000', website: 'harbourside.example', wifiName: 'Harbourside-Guest', wifiPass: 'welcome2026', tz: 'Australia/Sydney', lat: -33.87, lon: 151.19, place: 'Pyrmont, New South Wales', proxy: '' },
       settings: { base: 12, transition: 'fade', bar: true },
       addons: [],
       addonSettings: {},
@@ -176,6 +176,9 @@
     const vars = {};
     const c = {
       api: API_VERSION, venue: v, settings: (cfg && cfg.settings) || {},
+      sharedProxy: (window.VS_CONFIG && window.VS_CONFIG.sharedProxy) || '',
+      // the data worker to use: the venue's own if set, otherwise the shared one
+      proxy: v.proxy || (window.VS_CONFIG && window.VS_CONFIG.sharedProxy) || '',
       esc, uid, fmtTime, fmtDate,
       // shared data published by data add-ons, e.g. ctx.data('weather')
       data: id => data[id],
@@ -199,6 +202,44 @@
     return c;
   }
   const ctx = () => ctxFor(S);
+
+  // ---------------- page schedules ----------------
+  // page.schedule = { on, days: [Sun..Sat booleans], from: 'HH:MM', to: 'HH:MM', start: 'YYYY-MM-DD', end: 'YYYY-MM-DD' }
+  // Times are the venue's local time. A from/to that crosses midnight (22:00–02:00) works.
+  function venueNow(v) {
+    const parts = {};
+    try { new Intl.DateTimeFormat('en-CA', { timeZone: tz(v), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(new Date()).forEach(p => { parts[p.type] = p.value; }); } catch (e) {}
+    const d = new Date();
+    return {
+      date: parts.year ? parts.year + '-' + parts.month + '-' + parts.day : d.toISOString().slice(0, 10),
+      mins: parts.hour ? (+parts.hour % 24) * 60 + +parts.minute : d.getHours() * 60 + d.getMinutes(),
+      dow: parts.weekday ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday) : d.getDay()
+    };
+  }
+  const toMin = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  function pageActive(p, cfg) {
+    const s = p.schedule;
+    if (!s || !s.on) return true;
+    const n = venueNow((cfg || S || {}).venue);
+    if (s.start && n.date < s.start) return false;
+    if (s.end && n.date > s.end) return false;
+    const f = toMin(s.from), t = toMin(s.to);
+    let day = n.dow;
+    if (f != null && t != null && f > t && n.mins < t) day = (day + 6) % 7; // after midnight: belongs to yesterday's slot
+    if (Array.isArray(s.days) && s.days.some(Boolean) && !s.days[day]) return false;
+    if (f == null || t == null || f === t) return true;
+    return f < t ? n.mins >= f && n.mins < t : n.mins >= f || n.mins < t;
+  }
+  function scheduleText(p) {
+    const s = p.schedule; if (!s || !s.on) return '';
+    const D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], on = (s.days || []).map((x, i) => x ? i : -1).filter(i => i >= 0);
+    let days = '';
+    if (on.length && on.length < 7) days = on.join() === '1,2,3,4,5' ? 'Mon–Fri' : on.join() === '0,6' ? 'Weekends' : on.map(i => D[i]).join(' ');
+    const hm = t => { const m = toMin(t); if (m == null) return ''; const h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + (mm ? ':' + String(mm).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm'); };
+    const time = toMin(s.from) != null && toMin(s.to) != null && s.from !== s.to ? hm(s.from) + '–' + hm(s.to) : '';
+    const dates = s.start || s.end ? (s.start || '…') + ' to ' + (s.end || '…') : '';
+    return [days, time, dates].filter(Boolean).join(', ') || 'Scheduled';
+  }
 
   // ---------------- rendering ----------------
   const pct = (v, n) => +(v / n * 100).toFixed(4) + '%';
@@ -251,6 +292,6 @@
     get config() { return S; }, set config(v) { S = v; },
     boot, normalise, sample, page, widget, store, chan,
     usedAssets, packBackup, unpackBackup, addBackup, downloadBackup,
-    ctx, posCSS, draw, fit, tick, refreshData
+    ctx, posCSS, draw, fit, tick, refreshData, pageActive, scheduleText
   };
 })();

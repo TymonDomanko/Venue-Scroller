@@ -1,45 +1,89 @@
-// Venue Scroller data proxy — Cloudflare Worker (free plan is plenty).
-// Forwards ONLY these three public feeds and adds CORS headers so the
-// signage page can read them from any browser:
-//   /bom/...  -> https://api.weather.bom.gov.au/v1/...
-//   /uv       -> https://uvdata.arpansa.gov.au/xml/uvvalues.xml
-//   /aq/...   -> https://data.airquality.nsw.gov.au/api/Data/...
-// Responses are cached for 5 minutes to keep load on the sources low.
+// Venue Scroller shared data worker (Cloudflare Workers).
+//
+// Forwards ONLY these public, openly licensed feeds and adds the headers browsers need:
+//   /uv        -> ARPANSA real-time UV            https://uvdata.arpansa.gov.au/xml/uvvalues.xml
+//   /aq/...    -> NSW air-quality data API        https://data.airquality.nsw.gov.au/api/Data/...
+//   /status    -> today's request count and limit (JSON)
+// Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
+//
+// Limits, all optional, set in the worker's Settings → Variables:
+//   DAILY_LIMIT      requests per day (UTC) before it answers 429 until midnight UTC. Default 50000.
+//   ALLOWED_ORIGINS  comma list of sites allowed to use it, e.g. https://tymondomanko.github.io
+//                    Empty = any site. (Stops other websites using your worker; it can't stop scripts.)
+// Bindings, optional (see README):
+//   COUNTER          a KV namespace. Without it the daily limit is counted per worker instance only.
+//   RATE_LIMITER     a rate-limit binding (e.g. 60 requests per minute per IP).
 
 const ROUTES = [
-  ['/bom/', 'https://api.weather.bom.gov.au/v1/'],
-  ['/uv', 'https://uvdata.arpansa.gov.au/xml/uvvalues.xml'],
-  ['/aq/', 'https://data.airquality.nsw.gov.au/api/Data/']
+  ['/uv', 'https://uvdata.arpansa.gov.au/xml/uvvalues.xml', 'exact'],
+  ['/aq/', 'https://data.airquality.nsw.gov.au/api/Data/', 'prefix']
 ];
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
-};
+const CACHE_SECONDS = 300;
+const FLUSH_EVERY = 100;           // write the shared counter to KV every N requests per instance
 
-export async function handle(request, ctx) {
-  if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
-  const u = new URL(request.url);
-  let target = null;
-  for (const [pre, base] of ROUTES) {
-    if (pre === '/uv' ? u.pathname === '/uv' : u.pathname.startsWith(pre)) {
-      target = pre === '/uv' ? base : base + u.pathname.slice(pre.length) + u.search;
-      break;
-    }
+let local = { day: '', count: 0, unflushed: 0, known: 0 };
+
+const today = () => new Date().toISOString().slice(0, 10);
+function cors(origin, env) {
+  const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const ok = !allowed.length || allowed.includes(origin);
+  return { ok, headers: { 'Access-Control-Allow-Origin': ok ? (allowed.length ? origin : '*') : 'null', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' } };
+}
+const json = (o, status, h) => new Response(JSON.stringify(o), { status: status || 200, headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+// Approximate shared daily counter: each instance counts locally and adds its count to KV in batches.
+async function countRequest(env, ctx) {
+  const d = today();
+  if (local.day !== d) local = { day: d, count: 0, unflushed: 0, known: 0 };
+  local.count++; local.unflushed++;
+  if (env.COUNTER && local.unflushed >= FLUSH_EVERY) {
+    const n = local.unflushed; local.unflushed = 0;
+    const p = (async () => {
+      const cur = +(await env.COUNTER.get('day:' + d)) || 0;
+      local.known = cur + n;
+      await env.COUNTER.put('day:' + d, String(local.known), { expirationTtl: 3 * 86400 });
+    })();
+    if (ctx) ctx.waitUntil(p); else await p;
   }
-  if (!target) return new Response('Not found', { status: 404, headers: CORS });
+  return env.COUNTER ? Math.max(local.known + local.unflushed, local.count) : local.count;
+}
+
+export async function handle(request, env = {}, ctx = null) {
+  const origin = request.headers.get('Origin') || '';
+  const c = cors(origin, env);
+  if (request.method === 'OPTIONS') return new Response(null, { headers: c.headers });
+  if (!c.ok) return json({ error: 'This data worker is not open to this site.' }, 403, c.headers);
+
+  const limit = +env.DAILY_LIMIT || 50000;
+  const u = new URL(request.url);
+  if (u.pathname === '/status') {
+    const used = env.COUNTER ? Math.max(+(await env.COUNTER.get('day:' + today())) || 0, local.count) : local.count;
+    return json({ day: today(), used, limit, remaining: Math.max(0, limit - used), resetsAt: today() + 'T24:00:00Z' }, 200, c.headers);
+  }
+
+  let target = null;
+  for (const [pre, base, mode] of ROUTES) {
+    if (mode === 'exact' ? u.pathname === pre : u.pathname.startsWith(pre)) { target = mode === 'exact' ? base : base + u.pathname.slice(pre.length) + u.search; break; }
+  }
+  if (!target) return json({ error: 'Not found' }, 404, c.headers);
+  if (request.method !== 'GET' && !(request.method === 'POST' && target.includes('airquality.nsw.gov.au'))) return json({ error: 'Method not allowed' }, 405, c.headers);
+
+  if (env.RATE_LIMITER) {
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const { success } = await env.RATE_LIMITER.limit({ key: ip });
+    if (!success) return json({ error: 'Too many requests from this screen. Try again in a minute.' }, 429, { ...c.headers, 'Retry-After': '60' });
+  }
+  const used = await countRequest(env, ctx);
+  if (used > limit) return json({ error: 'The shared data worker has reached its daily limit. It resets at midnight UTC (11am in Sydney during daylight saving).' }, 429, { ...c.headers, 'Retry-After': '3600' });
 
   const body = request.method === 'POST' ? await request.text() : undefined;
+  if (body && body.length > 4000) return json({ error: 'Request too large' }, 413, c.headers);
   const cache = typeof caches !== 'undefined' ? caches.default : null;
-  const key = new Request(target + (body ? '#' + (await sha(body)) : ''), { method: 'GET' });
-  if (cache) { const hit = await cache.match(key); if (hit) return hit; }
+  const key = new Request(target + (body ? (target.includes('?') ? '&' : '?') + '__b=' + (await sha(body)) : ''), { method: 'GET' });
+  if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: hit.status, headers: h }); } }
 
-  const r = await fetch(target, {
-    method: request.method,
-    body,
-    headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (VenueScroller signage)', Accept: '*/*' }
-  });
-  const out = new Response(r.body, { status: r.status, headers: { ...CORS, 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'public, max-age=300' } });
+  const r = await fetch(target, { method: request.method, body, headers: { 'Content-Type': 'application/json', 'User-Agent': 'VenueScroller-data-worker', Accept: '*/*' } });
+  const out = new Response(r.body, { status: r.status, headers: { ...c.headers, 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'public, max-age=' + CACHE_SECONDS } });
   if (cache && r.ok && ctx) ctx.waitUntil(cache.put(key, out.clone()));
   return out;
 }
@@ -49,4 +93,4 @@ async function sha(s) {
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-export default { fetch: (req, env, ctx) => handle(req, ctx) };
+export default { fetch: (req, env, ctx) => handle(req, env, ctx) };

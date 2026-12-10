@@ -6,13 +6,13 @@
   let S = await VS.boot();
   let list = [], i = 0, t0 = 0, dur = 0, paused = false, pausedAt = 0, cur = null, lastPos = 0;
 
-  const pages = () => S.pages.filter(p => p.enabled && (p.widgets || []).length);
+  const pages = () => S.pages.filter(p => p.enabled && (p.widgets || []).length && VS.pageActive(p, S));
   const durOf = p => Math.max(2, S.settings.base * (+p.mult || 1)) * 1000;
 
   function show(n, resume) {
     list = pages();
     $('#pEmpty').hidden = !!list.length;
-    if (!list.length) { box.innerHTML = ''; cur = null; return; }
+    if (!list.length) { box.innerHTML = ''; cur = null; dur = 30000; t0 = Date.now(); return; }
     i = (n + list.length) % list.length;
     const p = list[i], st = document.createElement('div');
     st.className = 'stage t-' + S.settings.transition;
@@ -29,6 +29,7 @@
     bar.style.width = Math.min(100, el / dur * 100) + '%';
     bar.parentElement.hidden = !S.settings.bar;
     if (!paused && el >= dur) show(i + 1);
+    else if (!paused && list[i] && !VS.pageActive(list[i], S) && el > 2000) show(i + 1); // its time slot just ended
     if (list[i] && Date.now() - lastPos > 2000) { lastPos = Date.now(); VS.ls.set('vs-pos', { id: list[i].id, el, at: lastPos }); }
   }
   function restart(keep) {

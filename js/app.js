@@ -132,7 +132,7 @@
       st.innerHTML = Widgets.pageHTML(p);
       box.appendChild(st);
       fit(box, st);
-      Widgets.drawQR(st);
+      Widgets.drawQR(st); Widgets.fitWx(st);
       requestAnimationFrame(() => requestAnimationFrame(() => st.classList.add('in')));
       const old = cur; cur = st;
       if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 900); }
@@ -222,7 +222,7 @@
       stage.innerHTML = Widgets.pageHTML(p);
       const s = stage.querySelector('[data-id="' + sel + '"]');
       if (s) { s.classList.add('sel'); s.insertAdjacentHTML('beforeend', '<i class="rh"></i>'); }
-      Widgets.drawQR(stage);
+      Widgets.drawQR(stage); Widgets.fitWx(stage);
       scale = fit(frame, stage);
     }
     function field(o, f, fallback) {

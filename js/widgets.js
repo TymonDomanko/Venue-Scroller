@@ -15,8 +15,10 @@
       f: [['size', 'Size (px)', 'num'], ['fmt', 'Format', 'sel', ['long', 'short', 'weekday']], ['align', 'Align', 'sel', ALIGN], ['color', 'Colour', 'color']] },
     venue: { label: 'Venue info', def: { w: 22, h: 5, size: 36, sName: true, sAddr: true, sCity: true, sPhone: false, sWeb: false, align: 'left', color: '' },
       f: [['size', 'Size (px)', 'num'], ['sName', 'Name', 'chk'], ['sAddr', 'Address', 'chk'], ['sCity', 'Suburb', 'chk'], ['sPhone', 'Phone', 'chk'], ['sWeb', 'Website', 'chk'], ['align', 'Align', 'sel', ALIGN], ['color', 'Colour', 'color']] },
-    weather: { label: 'Weather & safety', def: { w: 46, h: 22, size: 34, tTemp: true, tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, color: '' },
-      f: [['size', 'Text size (px)', 'num'], ['tTemp', 'Temperature', 'chk'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['color', 'Colour', 'color']] },
+    weather: { label: 'Weather & safety', def: { w: 46, h: 22, size: 34, tTemp: true, tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, tips: true,
+        heatTips: 'Drink plenty of water\nStay Zooper Doopered\nRest in the shade\nWear light, loose clothes',
+        uvTips: 'Avoid direct sun\nWear a hat\nApply sunscreen\nPop on sunnies', color: '' },
+      f: [['size', 'Text size (px)', 'num'], ['tTemp', 'Temperature', 'chk'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['tips', 'Heat & sun tips', 'chk'], ['heatTips', 'Hot-weather tips (one per line, shown from 26° feels-like)', 'area'], ['uvTips', 'Sun tips (one per line, shown at UV 3+)', 'area'], ['color', 'Colour', 'color']] },
     wifi: { label: 'Wi-Fi card', def: { w: 22, h: 10, size: 44, color: '' }, f: [['size', 'Size (px)', 'num'], ['color', 'Colour', 'color']] },
     qr: { label: 'QR code', def: { w: 8, h: 9, value: 'https://{website}', label: 'Scan me', color: '' },
       f: [['value', 'Link or text', 'text'], ['label', 'Caption', 'text'], ['color', 'Colour', 'color']] },
@@ -78,12 +80,20 @@
       if (a && a.cat) tile('Air quality', esc(a.cat), 'Main: ' + esc(a.by || '–'), [0, 0, 1, 2, 3, 3][a.rank] != null ? [0, 0, 1, 2, 3, 3][a.rank] : null);
       else tile('Air quality', '–', a && a.none ? 'No NSW monitor nearby' : 'Loading');
     }
-    const acts = w.actions ? '<ol class="wx-a">' + s.items.slice(0, 5).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + i.icon + '</i>' + esc(i.text) + '</li>').join('') + '</ol>' : '';
+    // quick tips: hot-weather from 26° feels-like, sun from UV 3 (live, or forecast while the sun-protection window is on)
+    const feels = x.temp_feels_like != null ? x.temp_feels_like : x.temp;
+    const uvNow = L.uv && L.uv.index != null ? L.uv.index : null;
+    const inWin = d.uv && d.uv.start_time && Date.now() >= Date.parse(d.uv.start_time) && Date.now() <= Date.parse(d.uv.end_time);
+    const uvHigh = uvNow != null ? uvNow >= 3 : !!(inWin && d.uv.max_index >= 3);
+    const lines = t => String(t || '').split('\n').map(v => v.trim()).filter(Boolean);
+    const tipList = [].concat(feels != null && feels >= 26 ? lines(w.heatTips).map(t => ['heat', t]) : [], uvHigh ? lines(w.uvTips).map(t => ['sun', t]) : []);
+    const tips = w.tips && tipList.length ? '<ul class="wx-tips">' + tipList.map(([k, t]) => '<li class="' + k + '">' + esc(t) + '</li>').join('') + '</ul>' : '';
+    const acts = w.actions ? '<ol class="wx-a">' + s.items.slice(0, tips ? 4 : 5).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + i.icon + '</i>' + esc(i.text) + '</li>').join('') + '</ol>' : '';
     const upd = L.at ? new Date(L.at) : null;
     const src = 'BoM' + (x.station ? ' · ' + esc(x.station.name) : '') + (L.uv && L.uv.site ? ' · UV: ARPANSA ' + esc(L.uv.site) : '') + (L.aq && L.aq.site ? ' · Air: NSW ' + esc(L.aq.site) : '') + (upd ? ' · updated ' + fmtTime(upd) : '');
     return '<div class="wx"><div class="wx-h"><div><span class="k">' + esc(fill('{city}') || 'Now') + '</span><h2>' + esc(d.short_text || 'Current conditions') + '</h2></div>' +
       '<div class="wx-s" style="--lv:' + LV[s.level] + '">' + s.label + '</div></div>' +
-      '<div class="wx-ts n' + tiles.length + '">' + tiles.join('') + '</div>' + acts + '<div class="wx-f">' + src + '</div></div>';
+      '<div class="wx-ts n' + tiles.length + '">' + tiles.join('') + '</div>' + tips + acts + '<div class="wx-f">' + src + '</div></div>';
   }
 
   function inner(w, p) {
@@ -129,6 +139,17 @@
     });
   }
 
+  // shrink a weather panel's text until everything fits its box
+  function fitWx(root) {
+    root.querySelectorAll('.wxw').forEach(el => {
+      const base = +el.dataset.size || parseFloat(el.style.fontSize) || 30;
+      el.dataset.size = base;
+      let f = base; el.style.fontSize = f + 'px';
+      const box = el.parentElement;
+      while (f > 14 && (el.scrollHeight > box.clientHeight + 1 || el.scrollWidth > box.clientWidth + 1)) { f -= 1; el.style.fontSize = f + 'px'; }
+    });
+  }
+
   function tick(root) {
     const now = new Date();
     root.querySelectorAll('[data-live]').forEach(el => {
@@ -147,7 +168,8 @@
       const id = el.parentElement.dataset.id;
       for (const p of pages) { const w = (p.widgets || []).find(x => x.id === id); if (w) { el.innerHTML = weatherHTML(w); break; } }
     });
+    fitWx(root);
   }
 
-  window.Widgets = { TYPES, G, esc, fill, pageHTML, styleStage, drawQR, tick, refreshWeather, setVenue: v => { venue = v || {}; } };
+  window.Widgets = { TYPES, G, esc, fill, pageHTML, styleStage, drawQR, fitWx, tick, refreshWeather, setVenue: v => { venue = v || {}; } };
 })();

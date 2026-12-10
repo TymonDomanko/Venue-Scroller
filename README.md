@@ -22,7 +22,7 @@ Text, tickers and QR codes can use venue data that is filled in live:
 - **Live UV**: ARPANSA's real-time UV network (nearest monitoring city)
 - **Air quality**: NSW air-quality monitoring network (nearest station within 60 km; NSW only)
 
-It gives a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, fire danger, rain, air quality and active BoM warnings. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
+It shows quick tips (hot-weather tips from 26° feels-like, sun tips from UV 3, both editable per widget), a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, fire danger, rain, air quality and active BoM warnings. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
 
 The advice is general guidance. Always follow official BoM warnings, emergency services and your site's own safety procedures.
 

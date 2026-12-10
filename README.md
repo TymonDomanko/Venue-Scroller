@@ -4,6 +4,7 @@ Digital signage for a venue. A screen cycles through pages automatically, and yo
 
 - **Player**: open the site on the screen's browser and go full screen. Move the mouse (or tap) to show the controls. Keys: ← → to change page, space to pause.
 - **Screen maker**: open `#edit` (or tap **Edit screens**). Add pages from templates, then drag widgets around a 1920×1080 canvas.
+- **Fits any screen**: pages fill the whole display whatever its shape (16:9, 16:10, 4:3, ultrawide or portrait). Positions are proportional, text scales with the screen and shrinks if it would overflow. Use *Preview screen shape* in the editor to check a layout on your screen's shape.
 
 ## Timing
 

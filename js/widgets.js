@@ -1,7 +1,10 @@
-/* Widget definitions and rendering. The stage is 1920×1080 on a 40px grid (48×27). */
+/* Widget definitions and rendering.
+   Layout is a 48×27 grid stored as fractions of the screen, so pages fill any display.
+   Sizes are in "design px" (as if the screen were 1920×1080) and scale with --k,
+   the screen's size relative to 1920×1080. Text then shrinks further if it would overflow its box. */
 (function () {
   'use strict';
-  const G = 40;
+  const G = 40; // design px per grid cell at 1920×1080
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ALIGN = ['left', 'center', 'right'], VAL = ['start', 'center', 'end'];
 
@@ -99,27 +102,30 @@
   function inner(w, p) {
     const c = esc(w.color || p.ink), al = 'text-align:' + (w.align || 'left') + ';';
     switch (w.type) {
-      case 'text': return '<div class="wt" data-live="tpl" data-tpl="' + esc(w.text) + '" style="font-size:' + (+w.size || 48) + 'px;font-weight:' + esc(w.weight) + ';' + al + 'color:' + c + ';justify-content:' + ({ start: 'flex-start', end: 'flex-end' }[w.valign] || 'center') + '">' + esc(fill(w.text)) + '</div>';
-      case 'clock': return '<div class="wt" data-live="clock" data-s="' + (w.secs ? 1 : 0) + '" data-h="' + (w.h24 ? 1 : 0) + '" style="font-size:' + (+w.size) + 'px;font-weight:800;' + al + 'color:' + c + ';font-variant-numeric:tabular-nums">' + esc(fmtTime(new Date(), w.secs, w.h24)) + '</div>';
-      case 'date': return '<div class="wt" data-live="date" data-f="' + esc(w.fmt) + '" style="font-size:' + (+w.size) + 'px;' + al + 'color:' + c + '">' + esc(fmtDate(new Date(), w.fmt)) + '</div>';
+      case 'text': return '<div class="wt" data-live="tpl" data-tpl="' + esc(w.text) + '" data-fs="' + (+w.size || 48) + '" style="font-size:calc(var(--k) * ' + (+w.size || 48) + 'px);font-weight:' + esc(w.weight) + ';' + al + 'color:' + c + ';justify-content:' + ({ start: 'flex-start', end: 'flex-end' }[w.valign] || 'center') + '">' + esc(fill(w.text)) + '</div>';
+      case 'clock': return '<div class="wt" data-live="clock" data-s="' + (w.secs ? 1 : 0) + '" data-h="' + (w.h24 ? 1 : 0) + '" data-fs="' + (+w.size) + '" style="font-size:calc(var(--k) * ' + (+w.size) + 'px);font-weight:800;' + al + 'color:' + c + ';font-variant-numeric:tabular-nums">' + esc(fmtTime(new Date(), w.secs, w.h24)) + '</div>';
+      case 'date': return '<div class="wt" data-live="date" data-f="' + esc(w.fmt) + '" data-fs="' + (+w.size) + '" style="font-size:calc(var(--k) * ' + (+w.size) + 'px);' + al + 'color:' + c + '">' + esc(fmtDate(new Date(), w.fmt)) + '</div>';
       case 'venue': {
         const rows = [w.sName && ['b', venue.name], w.sAddr && ['', venue.address], w.sCity && ['', venue.city], w.sPhone && ['', venue.phone], w.sWeb && ['', venue.website]].filter(r => r && r[1]);
-        return '<div class="wt col" style="font-size:' + (+w.size) + 'px;' + al + 'color:' + c + '">' + rows.map(r => '<div class="' + r[0] + '">' + esc(r[1]) + '</div>').join('') + '</div>';
+        return '<div class="wt col" data-fs="' + (+w.size) + '" style="font-size:calc(var(--k) * ' + (+w.size) + 'px);' + al + 'color:' + c + '">' + rows.map(r => '<div class="' + r[0] + '">' + esc(r[1]) + '</div>').join('') + '</div>';
       }
-      case 'weather': return '<div class="wxw" data-live="wx" style="font-size:' + (+w.size || 30) + 'px;color:' + c + ';--acc:' + esc(p.accent) + '">' + weatherHTML(w) + '</div>';
-      case 'wifi': return '<div class="wifi" style="font-size:' + (+w.size) + 'px;color:' + c + '"><div class="qr" data-qr="' + esc(wifiStr()) + '"></div><div><span class="k">Free Wi-Fi</span><div class="b">' + esc(venue.wifiName) + '</div><span class="k">Password</span><div class="b">' + esc(venue.wifiPass) + '</div></div></div>';
+      case 'weather': return '<div class="wxw" data-live="wx" data-fs="' + (+w.size || 30) + '" style="font-size:calc(var(--k) * ' + (+w.size || 30) + 'px);color:' + c + ';--acc:' + esc(p.accent) + '">' + weatherHTML(w) + '</div>';
+      case 'wifi': return '<div class="wifi" data-fs="' + (+w.size) + '" style="font-size:calc(var(--k) * ' + (+w.size) + 'px);color:' + c + '"><div class="qr" data-qr="' + esc(wifiStr()) + '"></div><div><span class="k">Free Wi-Fi</span><div class="b">' + esc(venue.wifiName) + '</div><span class="k">Password</span><div class="b">' + esc(venue.wifiPass) + '</div></div></div>';
       case 'qr': return '<div class="qrw" style="color:' + c + '"><div class="qr" data-qr="' + esc(fill(w.value)) + '"></div><div>' + esc(fill(w.label)) + '</div></div>';
-      case 'image': return /^data:image\//.test(w.src || '') ? '<img src="' + esc(w.src) + '" alt="" style="object-fit:' + esc(w.fit) + ';border-radius:' + (+w.radius || 0) + 'px">' : '<div class="ph">Add an image</div>';
-      case 'countdown': return '<div class="wt" data-live="cd" data-w="' + esc(JSON.stringify({ mode: w.mode, time: w.time, when: w.when, done: w.done })) + '" style="font-size:' + (+w.size) + 'px;font-weight:800;' + al + 'color:' + c + ';font-variant-numeric:tabular-nums">' + esc(cdText(w)) + '</div>';
-      case 'list': return '<div class="lst" style="font-size:' + (+w.size) + 'px;color:' + c + '">' + String(w.items || '').split('\n').filter(Boolean).map(l => { const [a, b] = l.split('|'); return b == null ? '<div><span></span><b>' + esc(fill(a)) + '</b></div>' : '<div><span style="color:' + esc(p.accent) + '">' + esc(a.trim()) + '</span><b>' + esc(fill(b.trim())) + '</b></div>'; }).join('') + '</div>';
-      case 'ticker': { const t = esc(fill(w.text)); return '<div class="tick" style="background:' + esc(w.bg) + ';color:' + esc(w.color) + ';font-size:' + (+w.size) + 'px"><div style="animation-duration:' + Math.max(3, +w.speed || 20) + 's"><span>' + t + '</span><span>' + t + '</span></div></div>'; }
-      case 'box': return '<div class="box" style="background:' + esc(w.bg) + ';opacity:' + (+w.op) + ';border-radius:' + (+w.radius || 0) + 'px"></div>';
+      case 'image': return /^data:image\//.test(w.src || '') ? '<img src="' + esc(w.src) + '" alt="" style="object-fit:' + esc(w.fit) + ';border-radius:calc(var(--k) * ' + (+w.radius || 0) + 'px)">' : '<div class="ph">Add an image</div>';
+      case 'countdown': return '<div class="wt" data-live="cd" data-w="' + esc(JSON.stringify({ mode: w.mode, time: w.time, when: w.when, done: w.done })) + '" data-fs="' + (+w.size) + '" style="font-size:calc(var(--k) * ' + (+w.size) + 'px);font-weight:800;' + al + 'color:' + c + ';font-variant-numeric:tabular-nums">' + esc(cdText(w)) + '</div>';
+      case 'list': return '<div class="lst" data-fs="' + (+w.size) + '" style="font-size:calc(var(--k) * ' + (+w.size) + 'px);color:' + c + '">' + String(w.items || '').split('\n').filter(Boolean).map(l => { const [a, b] = l.split('|'); return b == null ? '<div><span></span><b>' + esc(fill(a)) + '</b></div>' : '<div><span style="color:' + esc(p.accent) + '">' + esc(a.trim()) + '</span><b>' + esc(fill(b.trim())) + '</b></div>'; }).join('') + '</div>';
+      case 'ticker': { const t = esc(fill(w.text)); return '<div class="tick" style="background:' + esc(w.bg) + ';color:' + esc(w.color) + ';font-size:calc(var(--k) * ' + (+w.size) + 'px)"><div style="animation-duration:' + Math.max(3, +w.speed || 20) + 's"><span>' + t + '</span><span>' + t + '</span></div></div>'; }
+      case 'box': return '<div class="box" style="background:' + esc(w.bg) + ';opacity:' + (+w.op) + ';border-radius:calc(var(--k) * ' + (+w.radius || 0) + 'px)"></div>';
     }
     return '';
   }
 
+  const pct = (v, n) => +(v / n * 100).toFixed(4) + '%';
+  const posCSS = w => 'left:' + pct(w.x, 48) + ';top:' + pct(w.y, 27) + ';width:' + pct(w.w, 48) + ';height:' + pct(w.h, 27);
+
   function widgetHTML(w, p) {
-    return '<div class="w w-' + w.type + '" data-id="' + esc(w.id) + '" style="left:' + w.x * G + 'px;top:' + w.y * G + 'px;width:' + w.w * G + 'px;height:' + w.h * G + 'px">' + inner(w, p) + '</div>';
+    return '<div class="w w-' + w.type + '" data-id="' + esc(w.id) + '" style="' + posCSS(w) + '">' + inner(w, p) + '</div>';
   }
 
   function pageHTML(p) { return (p.widgets || []).map(w => widgetHTML(w, p)).join(''); }
@@ -139,14 +145,14 @@
     });
   }
 
-  // shrink a weather panel's text until everything fits its box
-  function fitWx(root) {
-    root.querySelectorAll('.wxw').forEach(el => {
-      const base = +el.dataset.size || parseFloat(el.style.fontSize) || 30;
-      el.dataset.size = base;
-      let f = base; el.style.fontSize = f + 'px';
-      const box = el.parentElement;
-      while (f > 14 && (el.scrollHeight > box.clientHeight + 1 || el.scrollWidth > box.clientWidth + 1)) { f -= 1; el.style.fontSize = f + 'px'; }
+  // scale every sized element to the screen, then shrink any that overflow their widget box
+  function fitText(root) {
+    const k = parseFloat(getComputedStyle(root).getPropertyValue('--k')) || 1;
+    root.querySelectorAll('[data-fs]').forEach(el => {
+      const base = +el.dataset.fs * k, box = el.closest('.w') || el.parentElement;
+      if (el.closest('.tick')) { el.style.fontSize = base + 'px'; return; }
+      let f = 1; el.style.fontSize = base + 'px';
+      while (f > 0.3 && (el.scrollHeight > box.clientHeight + 1 || el.scrollWidth > box.clientWidth + 1)) { f -= 0.04; el.style.fontSize = base * f + 'px'; }
     });
   }
 
@@ -168,8 +174,8 @@
       const id = el.parentElement.dataset.id;
       for (const p of pages) { const w = (p.widgets || []).find(x => x.id === id); if (w) { el.innerHTML = weatherHTML(w); break; } }
     });
-    fitWx(root);
+    fitText(root);
   }
 
-  window.Widgets = { TYPES, G, esc, fill, pageHTML, styleStage, drawQR, fitWx, tick, refreshWeather, setVenue: v => { venue = v || {}; } };
+  window.Widgets = { TYPES, G, esc, fill, pageHTML, styleStage, drawQR, fitText, posCSS, tick, refreshWeather, setVenue: v => { venue = v || {}; } };
 })();

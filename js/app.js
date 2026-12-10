@@ -1,7 +1,7 @@
 /* Venue Scroller — player (#play, default) and screen maker (#edit). */
 (function () {
   'use strict';
-  const { TYPES, G, esc } = Widgets;
+  const { TYPES, esc } = Widgets;
   const $ = s => document.querySelector(s);
   const W = 48, H = 27;
   const uid = () => Math.random().toString(36).slice(2, 9);
@@ -116,10 +116,12 @@
   }
 
   // ---------- stage scaling ----------
+  // the stage fills its frame (any shape); --k scales design px to this screen, then text is fitted to its boxes
   function fit(frame, stage) {
-    const fw = frame.clientWidth, fh = frame.clientHeight, s = Math.min(fw / 1920, fh / 1080);
-    stage.style.transform = 'translate(' + (fw - 1920 * s) / 2 + 'px,' + (fh - 1080 * s) / 2 + 'px) scale(' + s + ')';
-    return s;
+    const k = Math.min(frame.clientWidth / 1920, frame.clientHeight / 1080) || 1;
+    stage.style.setProperty('--k', k);
+    Widgets.fitText(stage);
+    return k;
   }
 
   // ================= PLAYER =================
@@ -139,8 +141,8 @@
       Widgets.styleStage(st, p);
       st.innerHTML = Widgets.pageHTML(p);
       box.appendChild(st);
+      Widgets.drawQR(st);
       fit(box, st);
-      Widgets.drawQR(st); Widgets.fitWx(st);
       requestAnimationFrame(() => requestAnimationFrame(() => st.classList.add('in')));
       const old = cur; cur = st;
       if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 900); }
@@ -196,7 +198,7 @@
 
   // ================= EDITOR =================
   const Editor = (() => {
-    let cur = 0, sel = null, hist = [], dirty = false, scale = 0.5, histT = 0, draftT = 0;
+    let cur = 0, sel = null, hist = [], dirty = false, histT = 0, draftT = 0;
     const stage = $('#estage'), frame = $('#frame');
     const page = () => S.pages[cur];
     const widget = () => page() && page().widgets.find(w => w.id === sel);
@@ -230,8 +232,8 @@
       stage.innerHTML = Widgets.pageHTML(p);
       const s = stage.querySelector('[data-id="' + sel + '"]');
       if (s) { s.classList.add('sel'); s.insertAdjacentHTML('beforeend', '<i class="rh"></i>'); }
-      Widgets.drawQR(stage); Widgets.fitWx(stage);
-      scale = fit(frame, stage);
+      Widgets.drawQR(stage);
+      fit(frame, stage);
     }
     function field(o, f, fallback) {
       const [k, label, kind, opts] = f, v = o[k] != null && o[k] !== '' ? o[k] : (fallback || '');
@@ -361,15 +363,15 @@
     });
     stage.addEventListener('pointermove', e => {
       if (!drag) return;
-      const dx = Math.round((e.clientX - drag.sx) / scale / G), dy = Math.round((e.clientY - drag.sy) / scale / G);
+      const dx = Math.round((e.clientX - drag.sx) / (stage.clientWidth / W)), dy = Math.round((e.clientY - drag.sy) / (stage.clientHeight / H));
       if (!drag.moved && !dx && !dy) return;
       if (!drag.moved) { snapshot(); histT = 0; drag.moved = true; }
       const w = drag.w, o = drag.o;
       if (drag.rs) { w.w = o.w + dx; w.h = o.h + dy; } else { w.x = o.x + dx; w.y = o.y + dy; }
       clampW(w);
-      Object.assign(drag.node.style, { left: w.x * G + 'px', top: w.y * G + 'px', width: w.w * G + 'px', height: w.h * G + 'px' });
+      drag.node.style.cssText = Widgets.posCSS(w);
     });
-    const endDrag = () => { if (drag && drag.moved) changed(true); drag = null; };
+    const endDrag = () => { const m = drag && drag.moved; drag = null; if (m) changed(true); };
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
     document.addEventListener('keydown', e => {
@@ -381,7 +383,12 @@
       if (m) { e.preventDefault(); snapshot(); w.x += m[0]; w.y += m[1]; clampW(w); changed(true); }
       if (e.key === 'Delete' || e.key === 'Backspace') { snapshot(); page().widgets.splice(page().widgets.indexOf(w), 1); sel = null; changed(true); }
     });
-    new ResizeObserver(() => { if (route === 'edit') scale = fit(frame, stage); }).observe(frame);
+    new ResizeObserver(() => { if (route === 'edit') fit(frame, stage); }).observe(frame);
+    // preview the shape of the real screen (saved in this browser)
+    const shapeSel = $('#shape');
+    const setShape = v => { const [a, b] = v.split('/').map(Number); frame.style.setProperty('--ar', a / b); shapeSel.value = v; ls.set('vs-shape', v); };
+    shapeSel.onchange = () => setShape(shapeSel.value);
+    setShape(ls.get('vs-shape') || '16/9');
 
     // --- venue dialog ---
     const dlg = $('#dVenue'), fv = $('#fVenue');

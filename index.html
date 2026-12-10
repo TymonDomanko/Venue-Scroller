@@ -34,7 +34,7 @@
       <button id="bVenue">Venue &amp; data</button>
       <button id="bUndo" title="Undo (Ctrl+Z)">Undo</button>
       <a class="btn" href="#play" id="bPlay">▶ Play</a>
-      <button id="bPublish" class="primary">Publish to screens</button>
+      <button id="bPublish" class="primary">Save</button>
     </div>
     <div id="status" role="status"></div>
   </header>
@@ -92,11 +92,10 @@
     <p class="hint">Browsers can't always read BoM, ARPANSA and NSW air-quality feeds directly. If the test below fails, set up the small proxy in <code>proxy/</code> (see README) and paste its address here.</p>
     <button type="button" id="bTest">Test data sources</button>
     <ul id="testRes" class="hint"></ul>
-    <h3>Publishing</h3>
-    <label>GitHub repo<input name="repo" placeholder="owner/Venue-Scroller"></label>
-    <label>GitHub token (stored only in this browser)<input id="ghToken" type="password" autocomplete="off" placeholder="Fine-grained token with Contents: read &amp; write"></label>
-    <p class="hint">Screens check the repo's <code>config.json</code> every 2 minutes and update themselves. Without a token, “Publish” saves to this browser only and you can download <code>config.json</code> instead.</p>
-    <div class="row2"><button type="button" id="bExport">Download config.json</button><label class="btn">Import config.json<input type="file" id="fImport" accept=".json" hidden></label></div>
+    <h3>Backups</h3>
+    <p class="hint">Everything is stored in this browser only. A backup is made each time you save (the last 20 are kept). Download a backup file now and then, so you can move the setup to another screen or recover it if the browser is cleared.</p>
+    <div class="row2"><button type="button" id="bExport">Download backup</button><label class="btn">Restore from file<input type="file" id="fImport" accept=".json,application/json" hidden></label></div>
+    <ul id="bkList"></ul>
     <menu><button value="close" class="primary">Done</button></menu>
   </form>
 </dialog>

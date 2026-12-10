@@ -53,15 +53,10 @@
   function sample() {
     return {
       v: 1, saved: 0,
-      venue: { sample: true, name: 'Harbourside Hall', address: '12 Wharf Road', city: 'Pyrmont NSW', phone: '02 9000 0000', website: 'harbourside.example', wifiName: 'Harbourside-Guest', wifiPass: 'welcome2026', tz: 'Australia/Sydney', geohash: '', place: '', proxy: '', repo: guessRepo() },
+      venue: { sample: true, name: 'Harbourside Hall', address: '12 Wharf Road', city: 'Pyrmont NSW', phone: '02 9000 0000', website: 'harbourside.example', wifiName: 'Harbourside-Guest', wifiPass: 'welcome2026', tz: 'Australia/Sydney', geohash: '', place: '', proxy: '' },
       settings: { base: 12, transition: 'fade', bar: true },
       pages: [template('welcome', 0), template('weather', 2), template('schedule', 1), template('wifi', 3)]
     };
-  }
-  function guessRepo() {
-    const m = location.hostname.match(/^([\w-]+)\.github\.io$/i);
-    const seg = location.pathname.split('/').filter(Boolean)[0];
-    return m && seg ? m[1] + '/' + seg : '';
   }
   function normalise(c) {
     if (!c || !Array.isArray(c.pages)) return sample();
@@ -71,25 +66,26 @@
     return c;
   }
 
-  // ---------- loading & remote updates ----------
+  // ---------- browser storage (IndexedDB, falls back to localStorage) ----------
   let S = null;
-  const b64 = s => btoa(unescape(encodeURIComponent(s)));
-  const unb64 = s => decodeURIComponent(escape(atob(s.replace(/\s/g, ''))));
-  async function fetchRemote() {
-    const repo = (S && S.venue.repo) || guessRepo();
-    if (repo) {
-      try {
-        const r = await fetch('https://api.github.com/repos/' + repo + '/contents/config.json', { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
-        if (r.ok) { const j = await r.json(); return JSON.parse(unb64(j.content)); }
-      } catch (e) {}
-    }
-    try { const r = await fetch('config.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) return await r.json(); } catch (e) {}
-    return null;
-  }
+  const store = (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('venue-scroller', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+    const tx = async (mode, f) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('kv', mode); const q = f(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+    return {
+      async get(k) { try { return await tx('readonly', o => o.get(k)); } catch (e) { return ls.get('vs-' + k); } },
+      async set(k, v) { try { await tx('readwrite', o => o.put(JSON.parse(JSON.stringify(v)), k)); } catch (e) { ls.set('vs-' + k, v); } },
+      async del(k) { try { await tx('readwrite', o => o.delete(k)); } catch (e) { ls.del('vs-' + k); } }
+    };
+  })();
+  const chan = 'BroadcastChannel' in window ? new BroadcastChannel('venue-scroller') : null;
+
   async function load() {
-    const remote = await fetchRemote(), local = ls.get('vs-local');
-    let c = remote;
-    if (local && (!remote || (local.saved || 0) > (remote.saved || 0))) c = local;
+    const c = (await store.get('config')) || ls.get('vs-local'); // vs-local: older versions
     S = normalise(c ? JSON.parse(JSON.stringify(c)) : sample());
     applyVenue();
   }
@@ -97,15 +93,27 @@
     Widgets.setVenue(S.venue);
     LiveData.configure({ geohash: S.venue.geohash, proxy: S.venue.proxy });
   }
-  async function poll() {
-    if (route !== 'play') return;
-    const r = await fetchRemote();
-    if (r && (r.saved || 0) > (S.saved || 0)) { S = normalise(r); applyVenue(); Player.restart(true); }
+  // another tab (e.g. the screen maker) saved: update this screen straight away
+  if (chan) chan.onmessage = async e => {
+    if (e.data !== 'saved' || route !== 'play') return;
+    const c = await store.get('config'); if (c) { S = normalise(c); applyVenue(); Player.restart(true); }
+  };
+
+  // ---------- backups ----------
+  const MAX_BACKUPS = 20;
+  async function addBackup(cfg, label) {
+    const list = (await store.get('backups')) || [];
+    list.unshift({ at: Date.now(), label, pages: cfg.pages.length, cfg });
+    await store.set('backups', list.slice(0, MAX_BACKUPS));
   }
-  setInterval(poll, 2 * 60 * 1000);
-  window.addEventListener('storage', e => {
-    if (e.key === 'vs-local' && route === 'play') { const c = ls.get('vs-local'); if (c) { S = normalise(c); applyVenue(); Player.restart(true); } }
-  });
+  function download(cfg) {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const name = 'venue-scroller-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+    const blob = new Blob([JSON.stringify(Object.assign({ app: 'venue-scroller' }, cfg), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
 
   // ---------- stage scaling ----------
   function fit(frame, stage) {
@@ -188,7 +196,7 @@
 
   // ================= EDITOR =================
   const Editor = (() => {
-    let cur = 0, sel = null, hist = [], dirty = false, scale = 0.5, histT = 0;
+    let cur = 0, sel = null, hist = [], dirty = false, scale = 0.5, histT = 0, draftT = 0;
     const stage = $('#estage'), frame = $('#frame');
     const page = () => S.pages[cur];
     const widget = () => page() && page().widgets.find(w => w.id === sel);
@@ -196,8 +204,8 @@
     function snapshot() { const now = Date.now(); if (now - histT > 600) { hist.push(JSON.stringify(S)); if (hist.length > 80) hist.shift(); } histT = now; }
     function changed(full) {
       dirty = true;
-      ls.set('vs-draft', { base: S.saved || 0, cfg: S });
-      status('Unpublished changes', 'warn');
+      clearTimeout(draftT); draftT = setTimeout(() => store.set('draft', { base: S.saved || 0, cfg: S }), 400);
+      status('Unsaved changes', 'warn');
       if (full) render(); else { renderStage(); renderPages(); loopInfo(); }
     }
     function status(t, k) { const el = $('#status'); el.textContent = t; el.className = k || ''; }
@@ -379,14 +387,13 @@
     const dlg = $('#dVenue'), fv = $('#fVenue');
     $('#bVenue').onclick = () => {
       for (const el of fv.elements) if (el.name && el.name in S.venue) el.value = S.venue[el.name] || '';
-      $('#ghToken').value = ls.get('vs-token') || '';
+      renderBackups();
       $('#sampleNote').hidden = !S.venue.sample;
       $('#locNow').textContent = S.venue.geohash ? 'Using BoM location: ' + (S.venue.place || S.venue.geohash) : 'No weather location set yet.';
       $('#locRes').innerHTML = ''; $('#testRes').innerHTML = '';
       dlg.showModal();
     };
     fv.addEventListener('input', e => {
-      if (e.target.id === 'ghToken') { ls.set('vs-token', e.target.value.trim()); return; }
       if (!e.target.name || !(e.target.name in S.venue)) return;
       snapshot(); S.venue[e.target.name] = e.target.value.trim(); S.venue.sample = false;
       applyVenue(); changed(false); $('#venueLabel').textContent = S.venue.name;
@@ -412,40 +419,52 @@
       const r = await LiveData.test();
       $('#testRes').innerHTML = r.map(([n, ok, m]) => '<li class="' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓ ' : '✕ ') + esc(n) + ': ' + esc(m) + '</li>').join('');
     };
-    $('#bExport').onclick = () => {
-      const blob = new Blob([JSON.stringify(Object.assign({}, S, { saved: Date.now() }), null, 2)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'config.json'; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    };
+    // --- backups ---
+    async function renderBackups() {
+      const list = (await store.get('backups')) || [];
+      $('#bkList').innerHTML = list.length ? list.map((b, k) => '<li><span>' + esc(new Date(b.at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })) + ' · ' + esc(b.label) + ' · ' + b.pages + ' pages</span><button type="button" data-bk="' + k + '">Restore</button></li>').join('') : '<li class="hint">No backups yet. One is made every time you save.</li>';
+    }
+    function restore(cfg, what) {
+      snapshot();
+      S = normalise(JSON.parse(JSON.stringify(cfg))); applyVenue();
+      cur = 0; sel = null; changed(true);
+      status('Restored ' + what + '. Press Save to show it on screen.', 'warn');
+      dlg.close();
+    }
+    $('#bkList').addEventListener('click', async e => {
+      const k = e.target.dataset.bk; if (k == null) return;
+      const list = (await store.get('backups')) || [];
+      if (list[k]) restore(list[k].cfg, 'the backup from ' + new Date(list[k].at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }));
+    });
+    $('#bExport').onclick = () => download(S);
     $('#fImport').onchange = async e => {
-      const f = e.target.files[0]; if (!f) return;
-      try { snapshot(); S = normalise(JSON.parse(await f.text())); applyVenue(); cur = 0; sel = null; changed(true); status('Imported — publish to send it to screens', 'warn'); dlg.close(); }
-      catch (err) { status('That file is not a valid config', 'bad'); }
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try {
+        const c = JSON.parse(await f.text());
+        if (!Array.isArray(c.pages)) throw new Error('no pages');
+        await addBackup(S, 'Before restoring ' + f.name);
+        restore(c, f.name);
+      } catch (err) { status('That file isn\'t a Venue Scroller backup', 'bad'); }
     };
 
-    // --- publish ---
+    // --- save ---
     $('#bPublish').onclick = async () => {
+      clearTimeout(draftT);
       S.saved = Date.now();
-      const body = JSON.stringify(S, null, 2);
-      ls.set('vs-local', S); ls.del('vs-draft');
-      const token = ls.get('vs-token'), repo = S.venue.repo;
-      if (!token || !repo) { dirty = false; status('Saved on this device. Add a GitHub token in Venue & data to update other screens.', 'ok'); return; }
-      status('Publishing…');
       try {
-        const api = 'https://api.github.com/repos/' + repo + '/contents/config.json';
-        const h = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
-        const g = await fetch(api, { headers: h, cache: 'no-store' });
-        const sha = g.ok ? (await g.json()).sha : undefined;
-        const r = await fetch(api, { method: 'PUT', headers: h, body: JSON.stringify({ message: 'Update screens', content: b64(body), sha }) });
-        if (!r.ok) throw new Error('GitHub said ' + r.status);
-        dirty = false; status('Published. Screens update within 2 minutes.', 'ok');
-      } catch (e) { status('Saved on this device, but GitHub publish failed: ' + e.message, 'bad'); }
+        await store.set('config', S);
+        await addBackup(S, 'Saved');
+        await store.del('draft');
+        dirty = false;
+        if (chan) chan.postMessage('saved');
+        status('Saved. Screens open in this browser update straight away.', 'ok');
+      } catch (e) { status('Could not save: ' + e.message + '. Download a backup to be safe.', 'bad'); }
     };
     window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
-    function open() {
-      const d = ls.get('vs-draft');
-      if (d && d.cfg && (d.base || 0) === (S.saved || 0)) { S = normalise(d.cfg); applyVenue(); dirty = true; status('Unpublished changes restored', 'warn'); }
+    async function open() {
+      const d = await store.get('draft');
+      if (d && d.cfg && (d.base || 0) === (S.saved || 0)) { S = normalise(d.cfg); applyVenue(); dirty = true; status('Unsaved changes restored', 'warn'); }
       cur = Math.min(cur, S.pages.length - 1); render();
     }
     return { open, stage: () => { if (!drag) renderStage(); } };

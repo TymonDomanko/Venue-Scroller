@@ -48,15 +48,13 @@ Then use `http://<server-ip>:8787` as the proxy URL. Use HTTPS (for example thro
 
 BoM's location API is the one its own website uses. It is not an official public API, and BoM asks people to get permission before reusing it. For commercial use, contact BoM or use their registered data feeds.
 
-## Publishing changes to screens
+## Saving and backups
 
-Settings live in `config.json` in this repo. Every screen checks it every 2 minutes and switches over to new versions without a reload.
+Everything is stored **in the browser** (IndexedDB), and nothing is sent anywhere. Run the screen and the screen maker in the same browser: press **Save** in the screen maker and any screen tab open in that browser updates straight away.
 
-1. Create a GitHub **fine-grained personal access token** for this repository only, with *Contents: Read and write*.
-2. Screen maker → **Venue & data** → paste it under *Publishing* (it's saved only in that browser).
-3. Press **Publish to screens**.
-
-Without a token, **Publish** saves to that one browser (other tabs in the same browser update instantly). You can also download `config.json` and commit it yourself.
+- **Automatic backups**: every save also keeps a snapshot. The last 20 are listed under **Venue & data → Backups**, each with a **Restore** button.
+- **Backup file**: **Download backup** saves a `.json` file. **Restore from file** loads one, which is how you copy a setup to another screen or recover after the browser's data is cleared. Restoring a file first backs up what's there.
+- Restored setups show in the editor first. Press **Save** to put them on screen.
 
 ## Files
 
@@ -65,6 +63,6 @@ index.html        player + editor
 css/app.css
 js/widgets.js     widget types and rendering
 js/data.js        BoM / ARPANSA / NSW air quality + safety rules
-js/app.js         player, screen maker, publishing
+js/app.js         player, screen maker, saving & backups
 proxy/            CORS proxy (Cloudflare Worker or Node)
 ```

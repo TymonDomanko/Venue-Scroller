@@ -55,6 +55,21 @@ The **Rain radar** widget and page show the last ~2 hours of rain radar as a loo
 - Source: [RainViewer](https://www.rainviewer.com/api.html). Its free service is for **personal and educational use only**, zooms to level 7 at most (about city level) and allows about 100 requests a minute per screen, which is why the loop defaults to 6 frames. It's credited on screen.
 - RainViewer has no paid plan for this any more. Businesses wanting radar can run a RainViewer-compatible server such as LibreWXR and point the radar add-on at it (`addonSettings.radar.metaUrl`).
 
+## Sydney Trains departures
+
+The **Train departures** widget and page show the next trains from a station, like a station departure board: line badge in its line colour, destination, platform, live minutes until departure, how late a train is, and "timetabled" when there's no live tracking. Settings:
+
+- **Station**: a name (e.g. `Redfern`) or a Transport for NSW stop ID. The name is looked up once with TfNSW's stop finder
+- **Only these lines** (e.g. `T4, T8`) and **only these platforms**, for one direction or one side of a station
+- **Include Sydney Metro**, number of trains (1–12), refresh interval (minimum 45 seconds)
+
+Data comes from the Transport for NSW Trip Planner API (open data, CC BY 4.0). That API doesn't allow browser requests and its key must be kept private, so departures go through the data worker, which adds the key:
+
+1. Register at [opendata.transport.nsw.gov.au](https://opendata.transport.nsw.gov.au), create an application and add the *Trip Planner APIs* to get a free API key.
+2. `cd proxy && npx wrangler secret put TFNSW_API_KEY` and paste the key. It's stored in Cloudflare and never reaches browsers.
+
+The board fetches only while it's on screen, at most once a minute per station, and the worker caches departures for 30 seconds and station lookups for a day. The countdowns tick down on screen between fetches. A screen showing the train page a fifth of the time uses about 300 requests a day.
+
 ## Scheduling pages
 
 Each page can be set to show **only at certain times**: page settings → *When to show*. Pick days (none ticked = every day), a from/until time (overnight slots like 22:00–02:00 work), and an optional start and end date. Times use the venue's time zone. Pages outside their time are skipped, and if nothing is scheduled the screen says so and checks again every 30 seconds.
@@ -63,7 +78,7 @@ Each page can be set to show **only at certain times**: page settings → *When 
 
 One small Cloudflare Worker (`proxy/worker.js`) serves every venue's **measured** UV and air quality. It's optional: without it, those come from Open-Meteo's models. Weather and radar never use it.
 
-- It only forwards ARPANSA UV and the NSW air-quality API. Any other address gets a 404.
+- It only forwards ARPANSA UV, the NSW air-quality API and two Transport for NSW endpoints (departures and station search, with the key added). Any other address gets a 404.
 - **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. `/status` shows today's count.
 - `ALLOWED_ORIGINS` stops other websites using it. Responses are cached for 5 minutes, and an optional rate limit allows 60 requests a minute per screen.
 
@@ -100,6 +115,7 @@ js/editor.js           screen maker
 addons/basics.js       built-in widgets and page templates
 addons/weather.js      built-in Weather & safety (Open-Meteo, ARPANSA UV, NSW air quality)
 addons/radar.js        built-in Rain radar (RainViewer)
+addons/trains.js       built-in Sydney Trains departures (Transport for NSW)
 js/config.js           site settings (shared data worker address)
 addons/example-rotator.js   example add-on to copy
 css/app.css

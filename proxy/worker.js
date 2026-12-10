@@ -3,6 +3,8 @@
 // Forwards ONLY these public, openly licensed feeds and adds the headers browsers need:
 //   /uv        -> ARPANSA real-time UV            https://uvdata.arpansa.gov.au/xml/uvvalues.xml
 //   /aq/...    -> NSW air-quality data API        https://data.airquality.nsw.gov.au/api/Data/...
+//   /tfnsw/departure_mon, /tfnsw/stop_finder
+//              -> Transport for NSW Trip Planner API (needs the TFNSW_API_KEY secret)
 //   /status    -> today's request count and limit (JSON)
 // Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
 //
@@ -10,14 +12,20 @@
 //   DAILY_LIMIT      requests per day (UTC) before it answers 429 until midnight UTC. Default 5000.
 //   ALLOWED_ORIGINS  comma list of sites allowed to use it, e.g. https://tymondomanko.github.io
 //                    Empty = any site. (Stops other websites using your worker; it can't stop scripts.)
+// Secrets, optional:
+//   TFNSW_API_KEY    Transport for NSW Open Data key, for train departures. Set with:
+//                    npx wrangler secret put TFNSW_API_KEY      (it never reaches browsers)
 // Bindings, optional (see README):
 //   COUNTER          a KV namespace. Without it the daily limit is counted per worker instance only.
 //   RATE_LIMITER     a rate-limit binding (e.g. 60 requests per minute per IP).
 
 const ROUTES = [
   ['/uv', 'https://uvdata.arpansa.gov.au/xml/uvvalues.xml', 'exact'],
-  ['/aq/', 'https://data.airquality.nsw.gov.au/api/Data/', 'prefix']
+  ['/aq/', 'https://data.airquality.nsw.gov.au/api/Data/', 'prefix'],
+  ['/tfnsw/departure_mon', 'https://api.transport.nsw.gov.au/v1/tp/departure_mon', 'tfnsw'],
+  ['/tfnsw/stop_finder', 'https://api.transport.nsw.gov.au/v1/tp/stop_finder', 'tfnsw']
 ];
+const CACHE_FOR = { tfnsw_departure_mon: 30, tfnsw_stop_finder: 86400 };
 const CACHE_SECONDS = 300;
 const FLUSH_EVERY = 25;            // write the shared counter to KV every N requests per instance
 
@@ -63,9 +71,13 @@ export async function handle(request, env = {}, ctx = null) {
 
   let target = null;
   for (const [pre, base, mode] of ROUTES) {
-    if (mode === 'exact' ? u.pathname === pre : u.pathname.startsWith(pre)) { target = mode === 'exact' ? base : base + u.pathname.slice(pre.length) + u.search; break; }
+    if (mode === 'tfnsw' && u.pathname === pre) { target = base + u.search; break; }
+    if (mode === 'exact' ? u.pathname === pre : mode === 'prefix' && u.pathname.startsWith(pre)) { target = mode === 'exact' ? base : base + u.pathname.slice(pre.length) + u.search; break; }
   }
   if (!target) return json({ error: 'Not found' }, 404, c.headers);
+  const isTf = target.startsWith('https://api.transport.nsw.gov.au/');
+  if (isTf && !env.TFNSW_API_KEY) return json({ error: 'This data worker has no Transport for NSW key, so train times are unavailable.' }, 503, c.headers);
+  const cacheFor = isTf ? CACHE_FOR['tfnsw_' + u.pathname.split('/').pop()] || 30 : CACHE_SECONDS;
   if (request.method !== 'GET' && !(request.method === 'POST' && target.includes('airquality.nsw.gov.au'))) return json({ error: 'Method not allowed' }, 405, c.headers);
 
   if (env.RATE_LIMITER) {
@@ -82,8 +94,10 @@ export async function handle(request, env = {}, ctx = null) {
   const key = new Request(target + (body ? (target.includes('?') ? '&' : '?') + '__b=' + (await sha(body)) : ''), { method: 'GET' });
   if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: hit.status, headers: h }); } }
 
-  const r = await fetch(target, { method: request.method, body, headers: { 'Content-Type': 'application/json', 'User-Agent': 'VenueScroller-data-worker', Accept: '*/*' } });
-  const out = new Response(r.body, { status: r.status, headers: { ...c.headers, 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'public, max-age=' + CACHE_SECONDS } });
+  const up = { 'Content-Type': 'application/json', 'User-Agent': 'VenueScroller-data-worker', Accept: '*/*' };
+  if (isTf) up.Authorization = 'apikey ' + env.TFNSW_API_KEY;
+  const r = await fetch(target, { method: request.method, body, headers: up });
+  const out = new Response(r.body, { status: r.status, headers: { ...c.headers, 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'public, max-age=' + cacheFor } });
   if (cache && r.ok && ctx) ctx.waitUntil(cache.put(key, out.clone()));
   return out;
 }

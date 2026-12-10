@@ -1,0 +1,187 @@
+/* Built-in add-on: Sydney Trains departures.
+   Live departures for a station from Transport for NSW's Trip Planner API (open data, CC BY 4.0).
+   The API doesn't allow browser requests and its key must stay private, so requests go through
+   the data worker (/tfnsw/...), which adds the key. The site owner sets the key on the worker:
+     npx wrangler secret put TFNSW_API_KEY
+   The board only fetches while it's on screen, at most once a minute per station. */
+(function () {
+  'use strict';
+  const VS = window.VenueScroller;
+
+  // Sydney Trains line colours (approximate), plus Metro
+  const LINE = { T1: '#F99D1C', T2: '#0098CD', T3: '#F37021', T4: '#005AA3', T5: '#C4258F', T6: '#7D3F21', T7: '#6F818E', T8: '#00954C', T9: '#D11F2F',
+    BMT: '#F99D1C', CCN: '#D11F2F', SCO: '#005AA3', SHL: '#00954C', HUN: '#833134', M1: '#168388', M: '#168388' };
+  const lineColour = l => LINE[l] || LINE[String(l).replace(/\d+$/, '')] || '#555b66';
+
+  // ---- data, shared by every board on the page ----
+  const cache = {};          // stopId -> { at, data, err, loading }
+  const ids = {};            // station text -> { id, name }
+  const base = ctx => (ctx.proxy || '').replace(/\/+$/, '');
+  async function tf(ctx, path) {
+    if (!base(ctx)) throw new Error('Train times need a data worker with a Transport for NSW key.');
+    const r = await fetch(base(ctx) + '/tfnsw/' + path);
+    if (!r.ok) { let m = 'HTTP ' + r.status; try { m = (await r.json()).error || m; } catch (e) {} throw new Error(m); }
+    return r.json();
+  }
+  async function findStations(ctx, q) {
+    const j = await tf(ctx, 'stop_finder?outputFormat=rapidJSON&type_sf=stop&coordOutputFormat=EPSG%3A4326&TfNSWSF=true&version=10.2.1.42&name_sf=' + encodeURIComponent(q));
+    return (j.locations || []).filter(l => l.type === 'stop' || l.type === 'platform')
+      .map(l => ({ id: l.id, name: l.disassembledName || l.name, full: l.name, trains: (l.productClasses || []).some(c => c === 1 || c === 2), best: !!l.isBest, quality: l.matchQuality || 0 }))
+      .sort((a, b) => (b.trains - a.trains) || (b.best - a.best) || (b.quality - a.quality));
+  }
+  async function resolve(ctx, station) {
+    const s = String(station || '').trim();
+    if (!s) throw new Error('Set a station in the board settings.');
+    if (/^\d{5,}$/.test(s)) return { id: s, name: '' };
+    if (ids[s]) return ids[s];
+    const list = await findStations(ctx, s);
+    const hit = list.find(x => x.trains) || list[0];
+    if (!hit) throw new Error('No station found for “' + s + '”.');
+    return (ids[s] = { id: hit.id, name: hit.name });
+  }
+  const EXCL = metro => '&excludedMeans=checkbox' + [4, 5, 7, 9, 11].concat(metro ? [] : [2]).map(m => '&exclMOT_' + m + '=1').join('');
+  async function load(ctx, w) {
+    const st = await resolve(ctx, w.station);
+    const key = st.id + (w.metro ? ':m' : '');
+    const c = cache[key] = cache[key] || {};
+    if (c.loading || (c.at && Date.now() - c.at < Math.max(45, +w.refresh || 60) * 1000)) return { key, st };
+    c.loading = true;
+    try {
+      const j = await tf(ctx, 'departure_mon?outputFormat=rapidJSON&coordOutputFormat=EPSG%3A4326&mode=direct&type_dm=stop&name_dm=' + encodeURIComponent(st.id) +
+        '&departureMonitorMacro=true&TfNSWDM=true&version=10.2.1.42' + EXCL(w.metro));
+      c.data = (j.stopEvents || []).map(e => {
+        const t = e.transportation || {}, loc = e.location || {};
+        const plat = (/Platform\s*(\w+)/i.exec(loc.disassembledName || loc.name || '') || [])[1] || (loc.properties && loc.properties.platformName) || '';
+        return {
+          line: t.disassembledName || (t.number || '').split(' ')[0] || '',
+          lineName: t.number || '',
+          dest: ((t.destination && t.destination.name) || '').replace(/ Station$/, ''),
+          plat, planned: e.departureTimePlanned, est: e.departureTimeEstimated || null,
+          live: !!e.isRealtimeControlled, cancelled: !!(e.properties && /cancel/i.test(e.properties.RealtimeTripStatus || ''))
+        };
+      }).filter(d => d.planned);
+      if (!st.name && j.locations && j.locations[0]) st.name = j.locations[0].disassembledName || j.locations[0].name;
+      c.at = Date.now(); c.err = null;
+    } catch (e) { c.err = e.message || String(e); c.at = Date.now() - 30000; }
+    finally { c.loading = false; }
+    return { key, st };
+  }
+
+  // ---- drawing ----
+  const mins = d => Math.round((Date.parse(d.est || d.planned) - Date.now()) / 60000);
+  const late = d => d.est ? Math.round((Date.parse(d.est) - Date.parse(d.planned)) / 60000) : 0;
+  function rows(w, ctx, list) {
+    const esc = ctx.esc;
+    const lines = String(w.lines || '').toUpperCase().split(/[\s,]+/).filter(Boolean);
+    const plats = String(w.platforms || '').split(/[\s,]+/).filter(Boolean);
+    const up = list.filter(d => mins(d) >= 0 && (!lines.length || lines.includes(d.line.toUpperCase())) && (!plats.length || plats.includes(String(d.plat))))
+      .sort((a, b) => Date.parse(a.est || a.planned) - Date.parse(b.est || b.planned)).slice(0, Math.max(1, Math.min(12, +w.rows || 6)));
+    if (!up.length) return '<div class="tr-none">No trains in the next while.</div>';
+    return up.map((d, i) => {
+      const m = mins(d), lt = late(d);
+      const when = d.cancelled ? '<b class="tr-can">Cancelled</b>' : m <= 0 ? '<b>Now</b>' : '<b>' + m + '<small> min</small></b>';
+      return '<li class="' + (i === 0 ? 'tr-first' : '') + (d.cancelled ? ' tr-x' : '') + '">' +
+        '<span class="tr-line" style="background:' + lineColour(d.line) + '">' + esc(d.line) + '</span>' +
+        '<span class="tr-dest"><b>' + esc(d.dest) + '</b><small>' + esc(ctx.fmtTime(new Date(d.planned))) +
+          (lt >= 1 ? ' · <em>' + lt + ' min late</em>' : '') + (d.live ? '' : ' · timetabled') + (i === 0 && d.lineName ? ' · ' + esc(d.lineName.replace(/^\S+\s*/, '')) : '') + '</small></span>' +
+        '<span class="tr-plat">' + (d.plat ? '<small>Platform</small><b>' + esc(d.plat) + '</b>' : '') + '</span>' +
+        '<span class="tr-when">' + when + '</span></li>';
+    }).join('');
+  }
+  function boardHTML(w, ctx, body, name, note) {
+    const esc = ctx.esc;
+    return '<div class="tr-head"><span class="tr-t">' + glyph + '</span><div><span class="tr-k">' + esc(w.title || 'Trains from') + '</span><b>' + esc(name || w.station || 'Station') + '</b></div>' +
+      '<span class="tr-clock" data-clock>' + esc(ctx.fmtTime(new Date())) + '</span></div>' +
+      '<ol class="tr-list">' + body + '</ol>' +
+      '<div class="tr-f">' + (note ? esc(note) + ' · ' : '') + 'Data: Transport for NSW (CC BY 4.0)</div>';
+  }
+  const glyph = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="15" rx="3" fill="currentColor"/><rect x="7.5" y="5" width="9" height="5" rx="1" fill="#0b1a33"/><circle cx="8.5" cy="13.5" r="1.3" fill="#0b1a33"/><circle cx="15.5" cy="13.5" r="1.3" fill="#0b1a33"/><path d="M8 17l-3 5M16 17l3 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+  function paint(el, w, ctx) {
+    const key = el.dataset.key, c = key && cache[key];
+    if (!c) return;
+    const name = (ids[String(w.station || '').trim()] || {}).name;
+    if (c.err && !c.data) { el.innerHTML = boardHTML(w, ctx, '<div class="tr-none">' + ctx.esc(c.err) + '</div>', name); return; }
+    if (!c.data) return;
+    const age = c.at ? Math.round((Date.now() - c.at) / 60000) : 0;
+    el.innerHTML = boardHTML(w, ctx, rows(w, ctx, c.data), name, c.err ? 'Couldn’t refresh, showing times from ' + age + ' min ago' : '');
+  }
+
+  VS.addon({
+    id: 'trains',
+    name: 'Sydney Trains departures',
+    version: '1.0.0',
+    widgets: {
+      trains: {
+        label: 'Train departures',
+        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', rows: 6, lines: '', platforms: '', metro: false, refresh: 60, size: 34 },
+        fields: [
+          ['station', 'Station (name or stop ID)', 'text'],
+          ['title', 'Heading', 'text'],
+          ['rows', 'Number of trains (1–12)', 'num'],
+          ['lines', 'Only these lines (e.g. T4, T8; empty = all)', 'text'],
+          ['platforms', 'Only these platforms (e.g. 1, 2; empty = all)', 'text'],
+          ['metro', 'Include Sydney Metro', 'chk'],
+          ['refresh', 'Refresh every (seconds, min 45)', 'num'],
+          ['size', 'Text size (px)', 'num']
+        ],
+        render: (w, ctx) => '<div class="tr" data-fs="' + (+w.size || 34) + '" data-grow="2.4" style="font-size:calc(var(--k) * ' + (+w.size || 34) + 'px)">' + boardHTML(w, ctx, '<div class="tr-none">Loading departures…</div>', '') + '</div>',
+        async mount(el, w, ctx) {
+          const draw = async () => {
+            try { const { key } = await load(ctx, w); el.dataset.key = key; }
+            catch (e) { el.innerHTML = boardHTML(w, ctx, '<div class="tr-none">' + ctx.esc(e.message || e) + '</div>', ''); return; }
+            paint(el, w, ctx);
+            const stage = el.closest('.stage'); if (stage && stage.parentElement) VS.fit(stage.parentElement, stage);
+          };
+          await draw();
+          // keep fetching only while this board is on screen
+          const t = setInterval(() => { if (!el.isConnected) { clearInterval(t); return; } draw(); }, Math.max(45, +w.refresh || 60) * 1000);
+        },
+        // every second: update the clock and the "x min" countdowns from the times we already have
+        tick(el, w, ctx) {
+          const c = el.querySelector('[data-clock]'); if (c) c.textContent = ctx.fmtTime(new Date());
+          if (new Date().getSeconds() % 15 === 0) paint(el, w, ctx);
+        }
+      }
+    },
+    templates: { trains: { name: 'Train departures', make: W => [W('trains', 0, 0, 48, 27)] } },
+    api: { findStations },
+    css: `
+.w-trains { container-type: size; }
+.tr { flex: 1; display: flex; flex-direction: column; gap: .5em; padding: .9em 1.1em .6em; background: linear-gradient(180deg, #0b1a33, #08142a); color: #fff; border-radius: calc(var(--k) * 24px); overflow: hidden; }
+.tr-head { display: flex; align-items: center; gap: .6em; }
+.tr-t { width: 2.2em; height: 2.2em; display: grid; place-items: center; background: #f6891f; color: #fff; border-radius: .45em; flex: none; }
+.tr-t svg { width: 1.5em; height: 1.5em; }
+.tr-head > div { display: flex; flex-direction: column; min-width: 0; }
+.tr-k { font-size: .6em; opacity: .75; font-weight: 700; }
+.tr-head b { font-size: 1.6em; line-height: 1.05; }
+.tr-clock { margin-left: auto; font-size: 1.4em; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3em; }
+.tr-list li { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 3.6em 4.4em; gap: .6em; align-items: center; padding: .45em .6em; border-radius: .4em; background: rgba(255,255,255,.07); }
+.tr-list li.tr-first { background: rgba(255,255,255,.14); font-size: 1.18em; }
+.tr-list li.tr-x { opacity: .55; }
+.tr-list li.tr-x .tr-dest b { text-decoration: line-through; }
+.tr-line { display: grid; place-items: center; height: 1.8em; border-radius: .35em; font-weight: 800; font-size: .9em; color: #fff; }
+.tr-dest { display: flex; flex-direction: column; min-width: 0; }
+.tr-dest b { font-size: 1.05em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-dest small { font-size: .55em; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-dest em { font-style: normal; color: #ffb547; font-weight: 700; }
+.tr-plat { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.tr-plat small { font-size: .45em; opacity: .7; }
+.tr-plat b { font-size: 1.2em; }
+.tr-when { text-align: right; }
+.tr-when b { font-size: 1.25em; font-variant-numeric: tabular-nums; color: #ffd24d; }
+.tr-when small { font-size: .5em; color: #fff; opacity: .8; }
+.tr-can { color: #ff7a6b !important; font-size: .8em !important; }
+.tr-none { padding: 1em; text-align: center; opacity: .8; }
+.tr-f { margin-top: auto; font-size: .45em; opacity: .6; }
+@container (max-aspect-ratio: 1/1) {
+  .tr-list li { grid-template-columns: 2.4em minmax(0, 1fr) 3.6em; }
+  .tr-plat { display: none; }
+  .tr-dest b, .tr-dest small { white-space: normal; }
+  .tr-head b { font-size: 1.3em; }
+  .tr-clock { font-size: 1.1em; }
+}
+`
+  });
+})();

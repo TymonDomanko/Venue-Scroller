@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Venue Scroller</title>
+<title>Venue Scroller — screen</title>
 <meta name="description" content="Venue signage player that cycles screens, with a built-in screen maker, per-page timing and a live weather safety page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,9 +11,9 @@
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-
+<script>if (location.hash === '#edit') location.replace('editor.html');</script>
 <!-- PLAYER -->
-<div id="player" hidden>
+<div id="player">
   <div id="layers"></div>
   <div id="bar"><i></i></div>
   <div id="pctl">
@@ -21,109 +21,16 @@
     <button id="pPause" title="Pause (space)">❚❚</button>
     <button id="pNext" title="Next (→)">›</button>
     <button id="pFull">Full screen</button>
-    <a id="pEdit" href="#edit">Edit screens</a>
+    <a id="pEdit" href="editor.html">Edit screens</a>
   </div>
-  <div id="pEmpty" hidden>No pages are switched on. <a href="#edit">Open the screen maker</a></div>
+  <div id="pEmpty" hidden>No pages are switched on. <a href="editor.html">Open the screen maker</a></div>
 </div>
-
-<!-- EDITOR -->
-<div id="editor" hidden>
-  <header class="top">
-    <div class="brand"><b>Screen maker</b><span id="venueLabel"></span></div>
-    <div class="tools">
-      <button id="bVenue">Venue &amp; data</button>
-      <button id="bSafety">Safety levels</button>
-      <button id="bUndo" title="Undo (Ctrl+Z)">Undo</button>
-      <a class="btn" href="#play" id="bPlay">▶ Play</a>
-      <button id="bPublish" class="primary">Save</button>
-    </div>
-    <div id="status" role="status"></div>
-  </header>
-
-  <aside class="side">
-    <section class="card">
-      <h3>Timing</h3>
-      <label class="row">Standard page time <span><input id="sBase" type="number" min="2" max="600" step="1"> s</span></label>
-      <label class="row">Transition
-        <select id="sTrans"><option value="fade">Fade</option><option value="slide">Slide</option><option value="none">Cut</option></select></label>
-      <label class="row">Progress bar <input id="sBar" type="checkbox"></label>
-      <p class="hint" id="loopInfo"></p>
-    </section>
-    <section class="card">
-      <div class="h"><h3>Pages</h3>
-        <select id="tpl" aria-label="Page template">
-          <option value="blank">Blank</option><option value="welcome">Welcome</option>
-          <option value="weather">Weather &amp; safety</option><option value="schedule">Schedule</option>
-          <option value="wifi">Wi-Fi</option><option value="countdown">Countdown</option><option value="notice">Notice</option>
-        </select><button id="bAddPage">+ Add</button></div>
-      <ol id="pages"></ol>
-    </section>
-  </aside>
-
-  <main class="mid">
-    <div class="addw" id="addw"></div>
-    <label class="row shape">Preview screen shape
-      <select id="shape"><option value="16/9">16:9 TV</option><option value="16/10">16:10 monitor</option><option value="4/3">4:3</option><option value="21/9">21:9 ultrawide</option><option value="9/16">9:16 portrait</option></select></label>
-    <div class="frame" id="frame"><div class="stage" id="estage"></div></div>
-    <p class="hint">Pages stretch to fill any screen and text scales with it, shrinking where needed to fit. Drag widgets to move them, and drag the corner to resize. Arrow keys nudge the selected widget. In text, <code>{name}</code> <code>{address}</code> <code>{city}</code> <code>{phone}</code> <code>{website}</code> <code>{wifi}</code> <code>{password}</code> <code>{date}</code> <code>{time}</code> <code>{temp}</code> are filled in live.</p>
-  </main>
-
-  <aside class="insp" id="insp"></aside>
-</div>
-
-<!-- VENUE DIALOG -->
-<dialog id="dVenue">
-  <form method="dialog" id="fVenue">
-    <h2>Venue &amp; data</h2>
-    <p class="hint" id="sampleNote">These are sample details. Replace them with your venue's.</p>
-    <div class="grid2">
-      <label>Venue name<input name="name"></label>
-      <label>Phone<input name="phone"></label>
-      <label class="span">Street address<input name="address"></label>
-      <label>Suburb / city<input name="city"></label>
-      <label>Website<input name="website"></label>
-      <label>Wi-Fi network<input name="wifiName"></label>
-      <label>Wi-Fi password<input name="wifiPass"></label>
-      <label>Time zone<input name="tz" placeholder="Australia/Sydney"></label>
-    </div>
-    <h3>Weather location (BoM)</h3>
-    <div class="search"><input id="locQ" placeholder="Suburb or postcode, e.g. Epping"><button type="button" id="locGo">Search BoM</button></div>
-    <ul id="locRes"></ul>
-    <p id="locNow" class="hint"></p>
-    <h3>Data connection</h3>
-    <label>Data proxy URL (optional)<input name="proxy" placeholder="https://venue-data.yourname.workers.dev"></label>
-    <p class="hint">Browsers can't always read BoM, ARPANSA and NSW air-quality feeds directly. If the test below fails, set up the small proxy in <code>proxy/</code> (see README) and paste its address here.</p>
-    <button type="button" id="bTest">Test data sources</button>
-    <ul id="testRes" class="hint"></ul>
-    <h3>Backups</h3>
-    <p class="hint">Everything is stored in this browser only. A backup holds your setup (pages, widgets, timing, venue details and safety levels) and any images you've added. Looked-up data like the weather is never included. A backup is made each time you save (the last 20 are kept). Download a backup file now and then, so you can move the setup to another screen or recover it if the browser is cleared.</p>
-    <div class="row2"><button type="button" id="bExport">Download backup</button><label class="btn">Restore from file<input type="file" id="fImport" accept=".json,application/json" hidden></label></div>
-    <ul id="bkList"></ul>
-    <menu><button value="close" class="primary">Done</button></menu>
-  </form>
-</dialog>
-
-<!-- SAFETY LEVELS DIALOG -->
-<dialog id="dSafety">
-  <form method="dialog" id="fSafety">
-    <h2>Safety levels</h2>
-    <p class="hint">These set the warnings, status colour and tips on the weather page. The highest level reached is used. Severity: Info shows tips only (no status change), and Take care, Caution and Danger set the page status.</p>
-    <p class="hint" id="sNow"></p>
-    <h3>Temperature</h3>
-    <label class="row">Compare with
-      <select id="sBasis"><option value="feels">Feels-like temperature</option><option value="air">Air temperature</option></select></label>
-    <div id="lvTemp" class="levels"></div>
-    <button type="button" data-addlv="temp">+ Add temperature level</button>
-    <h3>UV index</h3>
-    <div id="lvUV" class="levels"></div>
-    <button type="button" data-addlv="uv">+ Add UV level</button>
-    <menu><button type="button" id="sReset">Reset to defaults</button><button value="close" class="primary">Done</button></menu>
-  </form>
-</dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/data.js"></script>
-<script src="js/widgets.js"></script>
-<script src="js/app.js"></script>
+<script src="js/core.js"></script>
+<!-- built-in add-ons: they use the same API as add-ons loaded by URL -->
+<script src="addons/basics.js" data-builtin="1"></script>
+<script src="addons/weather.js" data-builtin="1"></script>
+<script src="js/screen.js"></script>
 </body>
 </html>

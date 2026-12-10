@@ -1,4 +1,5 @@
-/* Live data: BoM weather, ARPANSA UV, NSW air quality, plus safety advice.
+/* Built-in add-on: Weather & safety.
+   Live data: BoM weather, ARPANSA UV, NSW air quality, plus safety advice.
    All three sources are fetched from the browser. If a source blocks
    cross-site requests, set a Data proxy URL (see proxy/ in the repo). */
 (function () {
@@ -22,7 +23,6 @@
   let cfg = { proxy: '', geohash: '' };
   const live = { wx: null, day: null, warn: [], uv: null, aq: null, at: 0, errors: {} };
   const subs = new Set();
-  let timer = null;
 
   function url(kind, path) {
     const p = (cfg.proxy || '').replace(/\/+$/, '');
@@ -142,14 +142,7 @@
   }
   function emit() { subs.forEach(f => { try { f(live); } catch (e) { console.error(e); } }); }
 
-  function configure(c) {
-    const changed = c.geohash !== cfg.geohash || c.proxy !== cfg.proxy;
-    cfg = { proxy: c.proxy || '', geohash: c.geohash || '' };
-    if (!changed && timer) return;
-    clearInterval(timer);
-    timer = setInterval(refresh, 10 * 60 * 1000);
-    refresh();
-  }
+  function configure(c) { cfg = { proxy: c.proxy || '', geohash: c.geohash || '' }; }
 
   async function test() {
     const out = [];
@@ -185,6 +178,7 @@
       { at: 11, name: 'Extreme', sev: 3, action: 'Avoid the sun in the middle of the day. Slip, slop, slap, seek and slide.', tips: 'Stay out of the sun\nWear a broad-brim hat\nSPF50+ sunscreen\nCover up' }
     ]
   };
+  const lc = t => /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
   const lines = t => String(t || '').split('\n').map(v => v.trim()).filter(Boolean);
   // the highest heat level reached, or the coldest cold level reached
   function matchTemp(v, levels) {
@@ -215,12 +209,12 @@
     const tv = R.tempBasis === 'air' ? temp : feels;
     const tl = matchTemp(tv, R.temp || []);
     if (tl) {
-      if (tl.action) add(+tl.sev || 0, tl.dir === 'below' ? '🧥' : '🌡', tl.name + ': ' + tl.action);
+      if (tl.action) add(+tl.sev || 0, tl.dir === 'below' ? '🧥' : '🌡', tl.name + ': ' + lc(tl.action));
       lines(tl.tips).forEach(t => tips.push(['heat', t, tl.dir === 'below' ? 'cold' : 'heat']));
     }
     const ul = matchUV(uvVal, R.uv || []);
     if (ul) {
-      if (ul.action) add(+ul.sev || 0, '☀', 'UV ' + ul.name.toLowerCase() + ': ' + ul.action);
+      if (ul.action) add(+ul.sev || 0, '☀', 'UV ' + ul.name.toLowerCase() + ': ' + lc(ul.action));
       lines(ul.tips).forEach(t => tips.push(['sun', t]));
     } else if (uvMax >= 3 && d.uv && d.uv.start_time && !inWin && Date.now() < Date.parse(d.uv.start_time)) {
       add(0, '☀', 'Sun protection needed ' + tm(d.uv.start_time) + '–' + tm(d.uv.end_time) + ' (UV peaks at ' + uvMax + ').');
@@ -247,6 +241,74 @@
     if (!a.length) add(0, '✓', 'Conditions are comfortable. No special precautions right now.');
     return { level, label: ['All good', 'Take care', 'Caution', 'Danger'][level], items: a, tips: [...new Map(tips.map(t => [t[1].toLowerCase(), t])).values()], temp: tl, uv: ul };
   }
+
+
+  // ---------- register as an add-on ----------
+  const LV = ['#2e9e5b', '#f2c230', '#ff8a1f', '#e5322d'];
+  function weatherHTML(w, ctx) {
+    const esc = ctx.esc, fmtTime = ctx.fmtTime, fill = ctx.fill;
+    const safetyRules = (ctx.addonSettings('weather').safety);
+    const L = live, x = L.wx, d = L.day || {}, s = safety(L, safetyRules);
+    if (!x) {
+      const why = L.errors && (L.errors.bom || '');
+      return '<div class="wx-empty"><b>Weather unavailable</b><span>' + esc(why || 'Loading BoM data…') + '</span></div>';
+    }
+    const tiles = [];
+    const tile = (k, big, small, lv) => tiles.push('<div class="wx-t"' + (lv != null ? ' style="--lv:' + LV[lv] + '"' : '') + '><span class="k">' + k + '</span><b>' + big + '</b><span>' + small + '</span></div>');
+    if (w.tTemp) tile('Temperature', x.temp != null ? Math.round(x.temp) + '°' : '–', (s.temp ? esc(s.temp.name) + ' · ' : '') + 'Feels ' + (x.temp_feels_like != null ? Math.round(x.temp_feels_like) + '°' : '–') + (d.temp_max != null ? ' · max ' + d.temp_max + '°' : ''), s.temp && s.temp.sev > 0 ? +s.temp.sev : null);
+    if (w.tHum) tile('Humidity', x.humidity != null ? x.humidity + '%' : '–', x.rain_since_9am ? x.rain_since_9am + ' mm since 9am' : 'Relative');
+    if (w.tWind) { const g = x.gust && x.gust.speed_kilometre; tile('Wind', (x.wind && x.wind.speed_kilometre != null ? x.wind.speed_kilometre : '–') + '<small> km/h</small>', ((x.wind && x.wind.direction) || '') + (g ? ' · gusts ' + g : ''), g >= 75 ? 3 : g >= 45 ? 2 : g >= 30 ? 1 : null); }
+    if (w.tUV) {
+      const u = L.uv && L.uv.index != null ? L.uv.index : null;
+      const lv = u == null ? null : u >= 11 ? 3 : u >= 8 ? 2 : u >= 3 ? 1 : 0;
+      tile('UV', u != null ? u.toFixed(0) : (d.uv && d.uv.max_index != null ? d.uv.max_index : '–'), (s.uv ? esc(s.uv.name) : u != null ? uvCat(u) : 'Max today') + (u != null && d.uv && d.uv.max_index ? ' · max ' + d.uv.max_index : ''), s.uv ? +s.uv.sev : lv);
+    }
+    if (w.tAQ) {
+      const a = L.aq;
+      if (a && a.cat) tile('Air quality', esc(a.cat), 'Main: ' + esc(a.by || '–'), [0, 0, 1, 2, 3, 3][a.rank] != null ? [0, 0, 1, 2, 3, 3][a.rank] : null);
+      else tile('Air quality', '–', a && a.none ? 'No NSW monitor nearby' : 'Loading');
+    }
+    const tips = w.tips && s.tips.length ? '<ul class="wx-tips">' + s.tips.map(([k, t, c]) => '<li class="' + (c || k) + '">' + esc(t) + '</li>').join('') + '</ul>' : '';
+    const acts = w.actions ? '<ol class="wx-a">' + s.items.slice(0, tips ? 4 : 5).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + i.icon + '</i>' + esc(i.text) + '</li>').join('') + '</ol>' : '';
+    const upd = L.at ? new Date(L.at) : null;
+    const src = 'BoM' + (x.station ? ' · ' + esc(x.station.name) : '') + (L.uv && L.uv.site ? ' · UV: ARPANSA ' + esc(L.uv.site) : '') + (L.aq && L.aq.site ? ' · Air: NSW ' + esc(L.aq.site) : '') + (upd ? ' · updated ' + fmtTime(upd) : '');
+    return '<div class="wx"><div class="wx-h"><div><span class="k">' + esc(fill('{city}') || 'Now') + '</span><h2>' + esc(d.short_text || 'Current conditions') + '</h2></div>' +
+      '<div class="wx-s" style="--lv:' + LV[s.level] + '">' + s.label + '</div></div>' +
+      '<div class="wx-ts n' + tiles.length + '">' + tiles.join('') + '</div>' + tips + acts + '<div class="wx-f">' + src + '</div></div>';
+  }
+
+
+  VenueScroller.addon({
+    id: 'weather',
+    name: 'Weather & safety (BoM)',
+    version: '1.0.0',
+    // publishes ctx.data('weather') every 10 minutes for any widget to use
+    data: {
+      id: 'weather', every: 600,
+      async fetch(ctx) { configure({ geohash: ctx.venue.geohash, proxy: ctx.venue.proxy }); await refresh(); return live; }
+    },
+    vars: { temp: () => live.wx && live.wx.temp != null ? Math.round(live.wx.temp) + '°' : '–' },
+    // keep safety levels with the add-on's settings; move them from older setups
+    normalise(c) {
+      const st = c.addonSettings.weather = c.addonSettings.weather || {};
+      if (!st.safety && c.settings.safety) st.safety = c.settings.safety;
+      delete c.settings.safety;
+      const sd = JSON.parse(JSON.stringify(DEFAULT_SAFETY));
+      st.safety = Object.assign(sd, st.safety);
+      if (!Array.isArray(st.safety.temp)) st.safety.temp = sd.temp;
+      if (!Array.isArray(st.safety.uv)) st.safety.uv = sd.uv;
+      c.pages.forEach(p => p.widgets.forEach(x => { delete x.heatTips; delete x.uvTips; }));
+    },
+    widgets: {
+      weather: {
+        label: 'Weather & safety', uses: ['weather'],
+        defaults: { w: 46, h: 22, size: 34, tTemp: true, tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, tips: true, color: '' },
+        fields: [['size', 'Text size (px)', 'num'], ['tTemp', 'Temperature', 'chk'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['tips', 'Temperature & sun tips', 'chk'], ['color', 'Colour', 'color']],
+        render: (w, ctx, p) => '<div class="wxw" data-fs="' + (+w.size || 30) + '" style="font-size:calc(var(--k) * ' + (+w.size || 30) + 'px);color:' + ctx.esc(w.color || p.ink) + ';--acc:' + ctx.esc(p.accent) + '">' + weatherHTML(w, ctx) + '</div>'
+      }
+    },
+    templates: { weather: { name: 'Weather & safety', make: W => [W('weather', 1, 1, 46, 25)] } }
+  });
 
   window.LiveData = { configure, refresh, test, searchBom, subscribe: f => subs.add(f), get: () => live, safety, DEFAULT_SAFETY, uvCat, geoDecode, tm };
 })();

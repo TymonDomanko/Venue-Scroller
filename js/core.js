@@ -1,0 +1,256 @@
+/* Venue Scroller core — shared by the screen (index.html) and the controller (editor.html).
+   Knows nothing about particular widgets: everything on a page comes from add-ons,
+   including the built-in ones in addons/. See ADDONS.md for the add-on API. */
+(function () {
+  'use strict';
+  const API_VERSION = 1;
+  const COLS = 48, ROWS = 27;            // layout grid
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const ls = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+
+  // ---------------- add-on registry ----------------
+  const addons = {};        // id -> add-on definition (+ url, builtin)
+  const widgets = {};       // widget type -> { ...def, addon }
+  const templates = {};     // page template key -> { name, make(ctx), addon }
+  const providers = {};     // data id -> { every, fetch, addon }
+  const status = {};        // url -> 'loading' | 'ok' | 'error: ...'
+
+  function addon(def) {
+    if (!def || !def.id) { console.warn('Venue Scroller: add-on without id ignored'); return; }
+    const script = document.currentScript;
+    const url = script && script.dataset.addonUrl || null;
+    const a = Object.assign({ name: def.id, version: '0', builtin: !!(script && script.dataset.builtin) }, def, { url });
+    addons[a.id] = a;
+    for (const [type, w] of Object.entries(def.widgets || {})) widgets[type] = Object.assign({ label: type, defaults: { w: 12, h: 6 }, fields: [] }, w, { type, addon: a.id });
+    for (const [key, t] of Object.entries(def.templates || {})) templates[key] = Object.assign({ name: key }, t, { addon: a.id });
+    if (def.data) providers[def.data.id || a.id] = Object.assign({ every: 600 }, def.data, { addon: a.id });
+    if (def.css) { const st = document.createElement('style'); st.dataset.addon = a.id; st.textContent = def.css; document.head.appendChild(st); }
+    if (url) status[url] = 'ok';
+  }
+
+  // load an add-on script by URL (absolute, or relative to this site)
+  function loadAddon(url) {
+    if (status[url] === 'ok' || status[url] === 'loading') return Promise.resolve(status[url]);
+    status[url] = 'loading';
+    return new Promise(res => {
+      const s = document.createElement('script');
+      s.src = url; s.async = false; s.dataset.addonUrl = url;
+      s.onload = () => { if (status[url] === 'loading') status[url] = 'error: the script loaded but registered no add-on'; res(status[url]); };
+      s.onerror = () => { status[url] = 'error: could not load'; res(status[url]); };
+      document.head.appendChild(s);
+    });
+  }
+  async function loadAddons(list) { for (const a of list || []) if (a.on !== false && a.url) await loadAddon(a.url); }
+
+  // ---------------- shared data (from add-on data providers) ----------------
+  const data = {}, subs = new Set(), timers = {};
+  function setData(id, v) { data[id] = v; subs.forEach(f => { try { f(id, v); } catch (e) { console.error(e); } }); }
+  function startProviders() {
+    for (const [id, p] of Object.entries(providers)) {
+      if (timers[id]) continue;
+      const run = async () => { try { const v = await p.fetch(ctx()); if (v !== undefined) setData(id, v); } catch (e) { console.warn('Data "' + id + '" failed:', e); } };
+      run(); timers[id] = setInterval(run, Math.max(30, +p.every || 600) * 1000);
+    }
+  }
+  function restartProviders() { Object.values(timers).forEach(clearInterval); for (const k in timers) delete timers[k]; startProviders(); }
+
+  // ---------------- config ----------------
+  let S = null;
+  const PAL = [
+    { bg: '#0f3b3a', ink: '#f4efe6', accent: '#ff6b3d', font: 'Archivo' },
+    { bg: '#f4efe6', ink: '#14211f', accent: '#d9481c', font: 'Archivo' },
+    { bg: '#14211f', ink: '#ffffff', accent: '#ffcf3d', font: 'Space Grotesk' },
+    { bg: '#ff6b3d', ink: '#ffffff', accent: '#14211f', font: 'Bebas Neue' }
+  ];
+  function widget(type, x, y, w, h, props) {
+    const d = widgets[type] ? clone(widgets[type].defaults) : {};
+    return Object.assign({ id: uid(), type }, d, { x, y, w, h }, props || {});
+  }
+  function page(key, i) {
+    const p = Object.assign({ id: uid(), name: 'New page', mult: 1, enabled: true, widgets: [] }, PAL[(i || 0) % PAL.length]);
+    const t = templates[key];
+    if (t) { p.name = t.name; p.widgets = (t.make(widget) || []).filter(Boolean); }
+    return p;
+  }
+  function sample() {
+    const keys = ['welcome', 'weather', 'schedule', 'wifi'].filter(k => templates[k]);
+    return {
+      v: 2, saved: 0,
+      venue: { sample: true, name: 'Harbourside Hall', address: '12 Wharf Road', city: 'Pyrmont NSW', phone: '02 9000 0000', website: 'harbourside.example', wifiName: 'Harbourside-Guest', wifiPass: 'welcome2026', tz: 'Australia/Sydney', geohash: '', place: '', proxy: '' },
+      settings: { base: 12, transition: 'fade', bar: true },
+      addons: [],
+      addonSettings: {},
+      assets: {},
+      pages: keys.map((k, i) => page(k, [0, 2, 1, 3][i]))
+    };
+  }
+  function normalise(c) {
+    if (!c || !Array.isArray(c.pages)) return sample();
+    c.venue = Object.assign({}, sample().venue, { sample: false }, c.venue);
+    c.settings = Object.assign({ base: 12, transition: 'fade', bar: true }, c.settings);
+    c.addons = Array.isArray(c.addons) ? c.addons.filter(a => a && a.url) : [];
+    c.addonSettings = c.addonSettings && typeof c.addonSettings === 'object' ? c.addonSettings : {};
+    c.assets = c.assets && typeof c.assets === 'object' ? c.assets : {};
+    c.pages.forEach(p => {
+      p.id = p.id || uid(); p.mult = +p.mult || 1; if (p.enabled == null) p.enabled = true;
+      p.widgets = (p.widgets || []).map(w => Object.assign({}, widgets[w.type] ? clone(widgets[w.type].defaults) : {}, w, { id: w.id || uid() }));
+      // older setups kept images inside the widget: move them into the files list
+      p.widgets.forEach(w => { if (/^data:image\//.test(w.src || '')) { const id = uid(); c.assets[id] = { name: 'image', type: w.src.slice(5, w.src.indexOf(';')), data: w.src }; w.src = 'asset:' + id; } });
+    });
+    for (const a of Object.values(addons)) if (a.normalise) { try { a.normalise(c, ctxFor(c)); } catch (e) { console.error(e); } }
+    return c;
+  }
+
+  // ---------------- storage (IndexedDB, falls back to localStorage) ----------------
+  const store = (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('venue-scroller', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+    const tx = async (mode, f) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('kv', mode); const q = f(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+    return {
+      async get(k) { try { return await tx('readonly', o => o.get(k)); } catch (e) { return ls.get('vs-' + k); } },
+      async set(k, v) { try { await tx('readwrite', o => o.put(clone(v), k)); } catch (e) { ls.set('vs-' + k, v); } },
+      async del(k) { try { await tx('readwrite', o => o.delete(k)); } catch (e) { ls.del('vs-' + k); } }
+    };
+  })();
+  const chan = 'BroadcastChannel' in window ? new BroadcastChannel('venue-scroller') : null;
+
+  // Load the saved setup plus the URL add-ons it lists, then normalise with every add-on present.
+  async function boot() {
+    const raw = (await store.get('config')) || ls.get('vs-local');
+    await loadAddons(raw && raw.addons);
+    S = normalise(raw ? clone(raw) : sample());
+    startProviders();
+    return S;
+  }
+
+  // ---------------- backups ----------------
+  // A backup is the setup only: pages, widgets, timing, venue details, add-on list and settings,
+  // and the files you added (images). Looked-up data is never included. Add-on code isn't either:
+  // add-ons are listed by URL and loaded again from there when a backup is restored.
+  const MAX_BACKUPS = 20;
+  function usedAssets(cfg) {
+    const used = new Set(), out = {};
+    cfg.pages.forEach(p => p.widgets.forEach(w => Object.values(w).forEach(v => { const m = /^asset:(.+)$/.exec(typeof v === 'string' ? v : ''); if (m) used.add(m[1]); })));
+    for (const id of used) if (cfg.assets[id]) out[id] = cfg.assets[id];
+    return out;
+  }
+  function packBackup(cfg) {
+    const config = clone(cfg); delete config.assets;
+    return { app: 'venue-scroller', kind: 'backup', version: 3, exported: new Date().toISOString(), config, files: usedAssets(cfg) };
+  }
+  function unpackBackup(b) {
+    if (b && b.kind === 'backup' && b.config) return Object.assign({}, b.config, { assets: b.files || {} });
+    if (b && Array.isArray(b.pages)) return b; // older backup files
+    throw new Error('not a backup');
+  }
+  async function addBackup(cfg, label) {
+    const list = (await store.get('backups')) || [];
+    list.unshift({ at: Date.now(), label, pages: cfg.pages.length, files: Object.keys(usedAssets(cfg)).length, addons: (cfg.addons || []).length, backup: packBackup(cfg) });
+    await store.set('backups', list.slice(0, MAX_BACKUPS));
+  }
+  function downloadBackup(cfg) {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const name = 'venue-scroller-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+    const blob = new Blob([JSON.stringify(packBackup(cfg), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ---------------- helpers given to add-ons (ctx) ----------------
+  const tz = v => { try { if (v && v.tz) { Intl.DateTimeFormat([], { timeZone: v.tz }); return v.tz; } } catch (e) {} return undefined; };
+  function ctxFor(cfg) {
+    const v = (cfg && cfg.venue) || {};
+    const fmtTime = (d, secs, h24) => d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', second: secs ? '2-digit' : undefined, hour12: !h24, timeZone: tz(v) }).replace(/\s?([ap])\.?m\.?/i, (m, a) => ' ' + a.toLowerCase() + 'm');
+    const fmtDate = (d, f) => d.toLocaleDateString('en-AU', f === 'short' ? { day: 'numeric', month: 'short', year: 'numeric', timeZone: tz(v) } : f === 'weekday' ? { weekday: 'long', timeZone: tz(v) } : { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz(v) });
+    const vars = {};
+    const c = {
+      api: API_VERSION, venue: v, settings: (cfg && cfg.settings) || {},
+      esc, uid, fmtTime, fmtDate,
+      // shared data published by data add-ons, e.g. ctx.data('weather')
+      data: id => data[id],
+      setData,
+      // per-add-on settings saved in the setup (and backups)
+      addonSettings: id => { if (!cfg) return {}; cfg.addonSettings[id] = cfg.addonSettings[id] || {}; return cfg.addonSettings[id]; },
+      // turn an image field value into a usable URL (only images that were added to the setup)
+      asset: src => { const m = /^asset:(.+)$/.exec(src || ''); const a = m && cfg ? cfg.assets[m[1]] : null; const u = a ? a.data : ''; return /^data:image\//.test(u) ? u : ''; },
+      // add-ons can add {placeholders} for text widgets
+      addVar: (name, fn) => { vars[name] = fn; },
+      fill(str) {
+        const now = new Date();
+        const base = { name: v.name, address: v.address, city: v.city, phone: v.phone, website: v.website, wifi: v.wifiName, password: v.wifiPass, date: fmtDate(now, 'long'), time: fmtTime(now) };
+        return String(str || '').replace(/\{(\w+)\}/g, (m, k) => {
+          if (k in base) return base[k] || '';
+          for (const a of Object.values(addons)) if (a.vars && a.vars[k]) { try { return String(a.vars[k](c)); } catch (e) { return ''; } }
+          return m;
+        });
+      }
+    };
+    return c;
+  }
+  const ctx = () => ctxFor(S);
+
+  // ---------------- rendering ----------------
+  const pct = (v, n) => +(v / n * 100).toFixed(4) + '%';
+  const posCSS = w => 'left:' + pct(w.x, COLS) + ';top:' + pct(w.y, ROWS) + ';width:' + pct(w.w, COLS) + ';height:' + pct(w.h, ROWS);
+  function inner(w, p, c) {
+    const def = widgets[w.type];
+    if (!def) return '<div class="missing">Missing add-on for “' + esc(w.type) + '”</div>';
+    try { return def.render(w, c, p) || ''; } catch (e) { console.error(e); return '<div class="missing">' + esc(def.label) + ' failed: ' + esc(e.message) + '</div>'; }
+  }
+  function pageHTML(p) { const c = ctx(); return (p.widgets || []).map(w => '<div class="w w-' + esc(w.type) + '" data-id="' + esc(w.id) + '" style="' + posCSS(w) + '">' + inner(w, p, c) + '</div>').join(''); }
+  function styleStage(el, p) { el.style.background = p.bg; el.style.color = p.ink; el.style.fontFamily = "'" + (p.font || 'Archivo') + "', system-ui, sans-serif"; }
+  function each(root, fn) {
+    const p = root._page; if (!p) return;
+    root.querySelectorAll(':scope > .w').forEach(el => { const w = p.widgets.find(x => x.id === el.dataset.id); const d = w && widgets[w.type]; if (d) fn(el.firstElementChild || el, w, d); });
+  }
+  // draw a page into a stage element
+  function draw(stage, p) {
+    stage._page = p; styleStage(stage, p);
+    stage.innerHTML = pageHTML(p);
+    const c = ctx();
+    each(stage, (el, w, d) => { if (d.mount) try { d.mount(el, w, c); } catch (e) { console.error(e); } });
+  }
+  // scale design px (as if 1920×1080) to this screen, then shrink any text that overflows its box
+  function fit(frame, stage) {
+    const k = Math.min(frame.clientWidth / 1920, frame.clientHeight / 1080) || 1;
+    stage.style.setProperty('--k', k);
+    stage.querySelectorAll('[data-fs]').forEach(el => {
+      const base = +el.dataset.fs * k, box = el.closest('.w') || el.parentElement;
+      let f = 1; el.style.fontSize = base + 'px';
+      while (f > 0.3 && (el.scrollHeight > box.clientHeight + 1 || el.scrollWidth > box.clientWidth + 1)) { f -= 0.04; el.style.fontSize = base * f + 'px'; }
+    });
+    return k;
+  }
+  function tick(stage) { const c = ctx(); each(stage, (el, w, d) => { if (d.tick) try { d.tick(el, w, c); } catch (e) {} }); }
+  // re-render widgets that use a data id when it changes
+  function refreshData(stage, id) {
+    const c = ctx(); let any = false;
+    each(stage, (el, w, d) => {
+      if (!(d.uses || []).includes(id)) return;
+      el.parentElement.innerHTML = inner(w, stage._page, c); any = true;
+      const nel = stage.querySelector('[data-id="' + w.id + '"]'); if (d.mount && nel) try { d.mount(nel.firstElementChild || nel, w, c); } catch (e) {}
+    });
+    if (any) fit(stage.parentElement, stage);
+  }
+
+  window.VenueScroller = {
+    API_VERSION, COLS, ROWS, esc, uid, clone, ls,
+    addon, loadAddon, loadAddons, addons, widgets, templates, status,
+    data: id => data[id], setData, subscribe: f => subs.add(f), startProviders, restartProviders,
+    get config() { return S; }, set config(v) { S = v; },
+    boot, normalise, sample, page, widget, store, chan,
+    usedAssets, packBackup, unpackBackup, addBackup, downloadBackup,
+    ctx, posCSS, draw, fit, tick, refreshData
+  };
+})();

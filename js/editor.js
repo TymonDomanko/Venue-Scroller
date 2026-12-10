@@ -1,230 +1,16 @@
-/* Venue Scroller — player (#play, default) and screen maker (#edit). */
-(function () {
+/* The controller (screen maker). Edits the setup and saves it in this browser;
+   screens open in the same browser pick up each save straight away. */
+(async function () {
   'use strict';
-  const { TYPES, esc } = Widgets;
-  const $ = s => document.querySelector(s);
-  const W = 48, H = 27;
-  const uid = () => Math.random().toString(36).slice(2, 9);
-  const ls = {
-    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
-    del(k) { try { localStorage.removeItem(k); } catch (e) {} }
-  };
+  const VS = window.VenueScroller, esc = VS.esc, uid = VS.uid, ls = VS.ls, $ = s => document.querySelector(s);
+  const W = VS.COLS, H = VS.ROWS;
+  let S = await VS.boot();
+  const setS = c => { S = VS.config = c; };
+  const fit = VS.fit;
+  const TYPES = VS.widgets;
+  const hasWeather = () => !!(window.LiveData && VS.addons.weather);
+  const safetyRules = () => VS.ctx().addonSettings('weather').safety;
 
-  // ---------- default / sample config ----------
-  function wgt(type, x, y, w, h, props) { return Object.assign({ id: uid(), type, x, y, w, h }, JSON.parse(JSON.stringify(TYPES[type].def)), { x, y, w, h }, props || {}); }
-  const PAL = [
-    { bg: '#0f3b3a', ink: '#f4efe6', accent: '#ff6b3d', font: 'Archivo' },
-    { bg: '#f4efe6', ink: '#14211f', accent: '#d9481c', font: 'Archivo' },
-    { bg: '#14211f', ink: '#ffffff', accent: '#ffcf3d', font: 'Space Grotesk' },
-    { bg: '#ff6b3d', ink: '#ffffff', accent: '#14211f', font: 'Bebas Neue' }
-  ];
-  function template(kind, i) {
-    const p = Object.assign({ id: uid(), name: '', mult: 1, enabled: true, widgets: [] }, PAL[(i || 0) % PAL.length]);
-    switch (kind) {
-      case 'welcome': p.name = 'Welcome'; p.widgets = [
-        wgt('text', 2, 2, 30, 2, { text: 'Welcome to', size: 56, weight: '400' }),
-        wgt('text', 2, 4, 44, 6, { text: '{name}', size: 150, weight: '800' }),
-        wgt('venue', 2, 12, 22, 4, { sName: false, size: 40 }),
-        wgt('clock', 30, 16, 16, 5, { align: 'right' }),
-        wgt('date', 24, 21, 22, 2, { align: 'right' }),
-        wgt('ticker', 0, 25, 48, 2, { text: 'Free Wi-Fi: {wifi}  ·  Password: {password}  ·  {website}' })]; break;
-      case 'weather': p.name = 'Weather & safety'; p.widgets = [wgt('weather', 1, 1, 46, 25)]; break;
-      case 'schedule': p.name = "Today's schedule"; p.widgets = [
-        wgt('text', 2, 1, 30, 4, { text: "What's on today", size: 96, weight: '800' }),
-        wgt('date', 2, 5, 22, 2, { size: 40 }),
-        wgt('list', 2, 8, 34, 17, { items: '10:00 am | Doors open\n11:30 am | Kids workshop\n1:00 pm | Live music on the lawn\n3:30 pm | Guided tour\n6:00 pm | Venue closes', size: 52 }),
-        wgt('clock', 36, 1, 10, 3, { size: 80, align: 'right' })]; break;
-      case 'wifi': p.name = 'Wi-Fi'; p.widgets = [
-        wgt('text', 3, 3, 40, 4, { text: 'Get online', size: 120, weight: '800' }),
-        wgt('wifi', 3, 9, 34, 13, { size: 64 })]; break;
-      case 'countdown': p.name = 'Countdown'; p.widgets = [
-        wgt('text', 3, 6, 42, 3, { text: 'Last entry in', size: 72, align: 'center' }),
-        wgt('countdown', 3, 10, 42, 7, { time: '17:30', size: 220, align: 'center', done: 'Last entry has closed' })]; break;
-      case 'notice': p.name = 'Notice'; p.widgets = [
-        wgt('box', 2, 2, 44, 20, { bg: '#000000', op: 0.15, radius: 40 }),
-        wgt('text', 5, 4, 38, 10, { text: 'Please keep exits clear', size: 130, weight: '800' }),
-        wgt('text', 5, 14, 38, 6, { text: 'Ask any staff member if you need help.', size: 56, weight: '400' }),
-        wgt('ticker', 0, 25, 48, 2, { text: '{name}  ·  {address}, {city}  ·  {phone}' })]; break;
-      default: p.name = 'New page';
-    }
-    return p;
-  }
-  function sample() {
-    return {
-      v: 1, saved: 0,
-      venue: { sample: true, name: 'Harbourside Hall', address: '12 Wharf Road', city: 'Pyrmont NSW', phone: '02 9000 0000', website: 'harbourside.example', wifiName: 'Harbourside-Guest', wifiPass: 'welcome2026', tz: 'Australia/Sydney', geohash: '', place: '', proxy: '' },
-      settings: { base: 12, transition: 'fade', bar: true },
-      pages: [template('welcome', 0), template('weather', 2), template('schedule', 1), template('wifi', 3)]
-    };
-  }
-  function normalise(c) {
-    if (!c || !Array.isArray(c.pages)) return sample();
-    c.venue = Object.assign({}, sample().venue, { sample: false }, c.venue);
-    c.settings = Object.assign({ base: 12, transition: 'fade', bar: true }, c.settings);
-    const sd = JSON.parse(JSON.stringify(LiveData.DEFAULT_SAFETY));
-    c.settings.safety = Object.assign(sd, c.settings.safety);
-    if (!Array.isArray(c.settings.safety.temp)) c.settings.safety.temp = sd.temp;
-    if (!Array.isArray(c.settings.safety.uv)) c.settings.safety.uv = sd.uv;
-    c.assets = c.assets && typeof c.assets === 'object' ? c.assets : {};
-    c.pages.forEach(p => { p.id = p.id || uid(); p.mult = +p.mult || 1; if (p.enabled == null) p.enabled = true; p.widgets = (p.widgets || []).map(w => Object.assign({}, TYPES[w.type] ? TYPES[w.type].def : {}, w, { id: w.id || uid() })); });
-    // older setups kept images inside the widget: move them into the files list
-    c.pages.forEach(p => p.widgets.forEach(w => {
-      delete w.heatTips; delete w.uvTips;
-      if (/^data:image\//.test(w.src || '')) { const id = uid(); c.assets[id] = { name: 'image', type: w.src.slice(5, w.src.indexOf(';')), data: w.src }; w.src = 'asset:' + id; }
-    }));
-    return c;
-  }
-
-  // ---------- browser storage (IndexedDB, falls back to localStorage) ----------
-  let S = null;
-  const store = (() => {
-    let dbp = null;
-    const open = () => dbp || (dbp = new Promise((res, rej) => {
-      const r = indexedDB.open('venue-scroller', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('kv');
-      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-    }));
-    const tx = async (mode, f) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('kv', mode); const q = f(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
-    return {
-      async get(k) { try { return await tx('readonly', o => o.get(k)); } catch (e) { return ls.get('vs-' + k); } },
-      async set(k, v) { try { await tx('readwrite', o => o.put(JSON.parse(JSON.stringify(v)), k)); } catch (e) { ls.set('vs-' + k, v); } },
-      async del(k) { try { await tx('readwrite', o => o.delete(k)); } catch (e) { ls.del('vs-' + k); } }
-    };
-  })();
-  const chan = 'BroadcastChannel' in window ? new BroadcastChannel('venue-scroller') : null;
-
-  async function load() {
-    const c = (await store.get('config')) || ls.get('vs-local'); // vs-local: older versions
-    S = normalise(c ? JSON.parse(JSON.stringify(c)) : sample());
-    applyVenue();
-  }
-  function applyVenue() {
-    Widgets.setVenue(S.venue); Widgets.setAssets(S.assets); Widgets.setSafety(S.settings.safety);
-    LiveData.configure({ geohash: S.venue.geohash, proxy: S.venue.proxy });
-  }
-  // another tab (e.g. the screen maker) saved: update this screen straight away
-  if (chan) chan.onmessage = async e => {
-    if (e.data !== 'saved' || route !== 'play') return;
-    const c = await store.get('config'); if (c) { S = normalise(c); applyVenue(); Player.restart(true); }
-  };
-
-  // ---------- backups ----------
-  const MAX_BACKUPS = 20;
-  // A backup is your setup only: pages, widgets, timing, venue details, safety levels and the
-  // files you added (images). Looked-up data (weather, UV, air quality) is never included.
-  function usedAssets(cfg) {
-    const used = new Set();
-    cfg.pages.forEach(p => p.widgets.forEach(w => { const m = /^asset:(.+)$/.exec(w.src || ''); if (m) used.add(m[1]); }));
-    const out = {};
-    for (const id of used) if (cfg.assets[id]) out[id] = cfg.assets[id];
-    return out;
-  }
-  function packBackup(cfg) {
-    const config = JSON.parse(JSON.stringify(cfg)); delete config.assets;
-    return { app: 'venue-scroller', kind: 'backup', version: 2, exported: new Date().toISOString(), config, files: usedAssets(cfg) };
-  }
-  function unpackBackup(b) {
-    if (b && b.kind === 'backup' && b.config) return Object.assign({}, b.config, { assets: b.files || {} });
-    if (b && Array.isArray(b.pages)) return b; // older backup files
-    throw new Error('not a backup');
-  }
-  async function addBackup(cfg, label) {
-    const list = (await store.get('backups')) || [];
-    list.unshift({ at: Date.now(), label, pages: cfg.pages.length, files: Object.keys(usedAssets(cfg)).length, backup: packBackup(cfg) });
-    await store.set('backups', list.slice(0, MAX_BACKUPS));
-  }
-  function download(cfg) {
-    const d = new Date(), p = n => String(n).padStart(2, '0');
-    const name = 'venue-scroller-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
-    const blob = new Blob([JSON.stringify(packBackup(cfg), null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  }
-
-  // ---------- stage scaling ----------
-  // the stage fills its frame (any shape); --k scales design px to this screen, then text is fitted to its boxes
-  function fit(frame, stage) {
-    const k = Math.min(frame.clientWidth / 1920, frame.clientHeight / 1080) || 1;
-    stage.style.setProperty('--k', k);
-    Widgets.fitText(stage);
-    return k;
-  }
-
-  // ================= PLAYER =================
-  const Player = (() => {
-    const box = $('#layers'), bar = $('#bar i');
-    let list = [], i = 0, t0 = 0, dur = 0, paused = false, pausedAt = 0, cur = null, loop = null;
-    function pages() { return S.pages.filter(p => p.enabled && (p.widgets || []).length); }
-    function durOf(p) { return Math.max(2, S.settings.base * (+p.mult || 1)) * 1000; }
-    function show(n, resume) {
-      list = pages();
-      $('#pEmpty').hidden = !!list.length;
-      if (!list.length) { box.innerHTML = ''; return; }
-      i = (n + list.length) % list.length;
-      const p = list[i];
-      const st = document.createElement('div');
-      st.className = 'stage t-' + S.settings.transition;
-      Widgets.styleStage(st, p);
-      st.innerHTML = Widgets.pageHTML(p);
-      box.appendChild(st);
-      Widgets.drawQR(st);
-      fit(box, st);
-      requestAnimationFrame(() => requestAnimationFrame(() => st.classList.add('in')));
-      const old = cur; cur = st;
-      if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 900); }
-      dur = durOf(p);
-      t0 = Date.now() - (resume || 0);
-      ls.set('vs-pos', { id: p.id, el: resume || 0, at: Date.now() });
-    }
-    function frame() {
-      if (route !== 'play') return;
-      const el = paused ? pausedAt : Date.now() - t0;
-      bar.style.width = Math.min(100, el / dur * 100) + '%';
-      bar.parentElement.hidden = !S.settings.bar;
-      if (!paused && el >= dur) show(i + 1);
-      if (cur) Widgets.tick(cur);
-      if (Date.now() % 5000 < 300) { const pos = ls.get('vs-pos'); if (pos && list[i]) ls.set('vs-pos', { id: list[i].id, el, at: Date.now() }); }
-    }
-    function start() {
-      box.innerHTML = ''; cur = null;
-      const pos = ls.get('vs-pos'); list = pages();
-      let n = 0, el = 0;
-      if (pos) { const k = list.findIndex(p => p.id === pos.id); if (k >= 0) { n = k; if (Date.now() - pos.at < 60000) el = Math.min(pos.el, durOf(list[k]) - 1000); } }
-      show(n, el);
-      clearInterval(loop); loop = setInterval(frame, 200);
-    }
-    function restart(keep) {
-      const id = list[i] && list[i].id;
-      const el = Date.now() - t0;
-      list = pages();
-      const k = keep ? list.findIndex(p => p.id === id) : -1;
-      show(k >= 0 ? k : 0, k >= 0 ? Math.min(el, durOf(list[k]) - 1000) : 0);
-    }
-    function stop() { clearInterval(loop); box.innerHTML = ''; cur = null; }
-    function pause() { paused = !paused; if (paused) pausedAt = Date.now() - t0; else t0 = Date.now() - pausedAt; $('#pPause').textContent = paused ? '▶' : '❚❚'; }
-    window.addEventListener('resize', () => { if (cur) { fit(box, cur); } });
-    $('#pNext').onclick = () => show(i + 1);
-    $('#pPrev').onclick = () => show(i - 1);
-    $('#pPause').onclick = pause;
-    $('#pFull').onclick = () => { const d = document; (d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen()).catch(() => {}); };
-    document.addEventListener('keydown', e => {
-      if (route !== 'play') return;
-      if (e.key === 'ArrowRight') show(i + 1); else if (e.key === 'ArrowLeft') show(i - 1); else if (e.key === ' ') { e.preventDefault(); pause(); }
-    });
-    let hideT;
-    const wake = () => { document.body.classList.add('awake'); clearTimeout(hideT); hideT = setTimeout(() => document.body.classList.remove('awake'), 3000); };
-    ['mousemove', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, wake, { passive: true }));
-    return { start, stop, restart, wake, current: () => cur };
-  })();
-
-  LiveData.subscribe(() => {
-    const c = Player.current(); if (c && route === 'play') Widgets.refreshWeather(c, S.pages);
-    if (route === 'edit') Editor.stage();
-  });
-
-  // ================= EDITOR =================
   const Editor = (() => {
     let cur = 0, sel = null, hist = [], dirty = false, histT = 0, draftT = 0;
     const stage = $('#estage'), frame = $('#frame');
@@ -234,7 +20,7 @@
     function snapshot() { const now = Date.now(); if (now - histT > 600) { hist.push(JSON.stringify(S)); if (hist.length > 80) hist.shift(); } histT = now; }
     function changed(full) {
       dirty = true;
-      clearTimeout(draftT); draftT = setTimeout(() => store.set('draft', { base: S.saved || 0, cfg: S }), 400);
+      clearTimeout(draftT); draftT = setTimeout(() => VS.store.set('draft', { base: S.saved || 0, cfg: S }), 400);
       status('Unsaved changes', 'warn');
       if (full) render(); else { renderStage(); renderPages(); loopInfo(); }
     }
@@ -256,11 +42,9 @@
     function renderStage() {
       const p = page();
       if (!p) { stage.innerHTML = ''; return; }
-      Widgets.styleStage(stage, p);
-      stage.innerHTML = Widgets.pageHTML(p);
+      VS.draw(stage, p);
       const s = stage.querySelector('[data-id="' + sel + '"]');
       if (s) { s.classList.add('sel'); s.insertAdjacentHTML('beforeend', '<i class="rh"></i>'); }
-      Widgets.drawQR(stage);
       fit(frame, stage);
     }
     function field(o, f, fallback) {
@@ -277,9 +61,11 @@
       const p = page(), w = widget(), el = $('#insp');
       if (!p) { el.innerHTML = '<p class="hint">Add a page to start.</p>'; return; }
       if (w) {
-        el.innerHTML = '<div class="h"><h3>' + esc(TYPES[w.type].label) + '</h3><button data-act="desel">Page settings</button></div>' +
+        const def = TYPES[w.type];
+        el.innerHTML = '<div class="h"><h3>' + esc(def ? def.label : w.type) + '</h3><button data-act="desel">Page settings</button></div>' +
+          (def ? '<p class="hint">From add-on: ' + esc((VS.addons[def.addon] || {}).name || def.addon) + '</p>' : '<p class="hint">The add-on for this widget isn\'t loaded. Add it under Add-ons, or delete the widget.</p>') +
           '<div class="pos">' + ['x', 'y', 'w', 'h'].map(k => '<label>' + k.toUpperCase() + '<input type="number" data-k="' + k + '" value="' + w[k] + '"></label>').join('') + '</div>' +
-          TYPES[w.type].f.map(f => field(w, f, f[2] === 'color' ? (f[0] === 'color' ? p.ink : '#000000') : '')).join('') +
+          (def ? def.fields : []).map(f => field(w, f, f[2] === 'color' ? (f[0] === 'color' ? p.ink : '#000000') : '')).join('') +
           '<div class="row2"><button data-act="fwd">Bring forward</button><button data-act="back">Send back</button></div>' +
           '<div class="row2"><button data-act="wdup">Duplicate</button><button data-act="wdel" class="danger">Delete widget</button></div>';
         el.dataset.mode = 'w';
@@ -297,7 +83,11 @@
     function render() {
       $('#venueLabel').textContent = S.venue.name || '';
       $('#sBase').value = S.settings.base; $('#sTrans').value = S.settings.transition; $('#sBar').checked = !!S.settings.bar;
-      $('#addw').innerHTML = Object.entries(TYPES).map(([k, t]) => '<button data-add="' + k + '">+ ' + esc(t.label) + '</button>').join('');
+      $('#addw').innerHTML = Object.entries(TYPES).map(([k, t]) => '<button data-add="' + esc(k) + '">+ ' + esc(t.label) + '</button>').join('');
+      const tv = $('#tpl').value;
+      $('#tpl').innerHTML = Object.entries(VS.templates).map(([k, t]) => '<option value="' + esc(k) + '">' + esc(t.name) + '</option>').join('');
+      if (tv && VS.templates[tv]) $('#tpl').value = tv;
+      $('#bSafety').hidden = !hasWeather();
       renderPages(); renderStage(); renderInsp(); loopInfo();
     }
 
@@ -320,7 +110,7 @@
       snapshot();
       const data = await shrink(f); if (!data) return;
       const id = uid(); S.assets[id] = { name: f.name, type: data.slice(5, data.indexOf(';')), data }; w.src = 'asset:' + id;
-      Widgets.setAssets(S.assets); changed(true);
+      changed(true);
     });
     $('#insp').addEventListener('click', e => {
       const a = e.target.dataset.act, c = e.target.dataset.clear, p = page(), w = widget();
@@ -367,18 +157,18 @@
       if (a === 'del') { if (P.length === 1) { status('A show needs at least one page', 'warn'); return; } P.splice(k, 1); cur = Math.min(cur, P.length - 1); }
       sel = null; changed(true);
     });
-    $('#bAddPage').onclick = () => { snapshot(); S.pages.splice(cur + 1, 0, template($('#tpl').value, S.pages.length)); cur = cur + 1; sel = null; changed(true); };
+    $('#bAddPage').onclick = () => { snapshot(); S.pages.splice(cur + 1, 0, VS.page($('#tpl').value, S.pages.length)); cur = cur + 1; sel = null; changed(true); };
     $('#addw').addEventListener('click', e => {
       const t = e.target.dataset.add; if (!t || !page()) return;
       snapshot();
-      const d = TYPES[t].def, w = wgt(t, d.x != null ? d.x : Math.floor((W - d.w) / 2), d.y != null ? d.y : Math.floor((H - d.h) / 2), d.w, d.h);
+      const d = TYPES[t].defaults, dw = d.w || 12, dh = d.h || 6, w = VS.widget(t, d.x != null ? d.x : Math.floor((W - dw) / 2), d.y != null ? d.y : Math.floor((H - dh) / 2), dw, dh);
       page().widgets.push(w); sel = w.id; changed(true);
     });
     $('#sBase').oninput = e => { snapshot(); S.settings.base = Math.max(2, +e.target.value || 10); changed(false); if ($('#insp').dataset.mode === 'p') renderInsp(); };
     $('#sTrans').onchange = e => { snapshot(); S.settings.transition = e.target.value; changed(false); };
     $('#sBar').onchange = e => { snapshot(); S.settings.bar = e.target.checked; changed(false); };
     $('#bUndo').onclick = undo;
-    function undo() { const h = hist.pop(); if (!h) return; S = normalise(JSON.parse(h)); applyVenue(); cur = Math.min(cur, S.pages.length - 1); sel = null; histT = 0; changed(true); }
+    function undo() { const h = hist.pop(); if (!h) return; setS(VS.normalise(JSON.parse(h))); VS.restartProviders(); cur = Math.min(cur, S.pages.length - 1); sel = null; histT = 0; changed(true); }
 
     // --- drag & resize on stage ---
     let drag = null;
@@ -400,13 +190,12 @@
       const w = drag.w, o = drag.o;
       if (drag.rs) { w.w = o.w + dx; w.h = o.h + dy; } else { w.x = o.x + dx; w.y = o.y + dy; }
       clampW(w);
-      drag.node.style.cssText = Widgets.posCSS(w);
+      drag.node.style.cssText = VS.posCSS(w);
     });
     const endDrag = () => { const m = drag && drag.moved; drag = null; if (m) changed(true); };
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
     document.addEventListener('keydown', e => {
-      if (route !== 'edit') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
       if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
       const w = widget(); if (!w) return;
@@ -414,7 +203,7 @@
       if (m) { e.preventDefault(); snapshot(); w.x += m[0]; w.y += m[1]; clampW(w); changed(true); }
       if (e.key === 'Delete' || e.key === 'Backspace') { snapshot(); page().widgets.splice(page().widgets.indexOf(w), 1); sel = null; changed(true); }
     });
-    new ResizeObserver(() => { if (route === 'edit') fit(frame, stage); }).observe(frame);
+    new ResizeObserver(() => fit(frame, stage)).observe(frame);
     // preview the shape of the real screen (saved in this browser)
     const shapeSel = $('#shape');
     const setShape = v => { const [a, b] = v.split('/').map(Number); frame.style.setProperty('--ar', a / b); shapeSel.value = v; ls.set('vs-shape', v); };
@@ -434,7 +223,8 @@
     fv.addEventListener('input', e => {
       if (!e.target.name || !(e.target.name in S.venue)) return;
       snapshot(); S.venue[e.target.name] = e.target.value.trim(); S.venue.sample = false;
-      applyVenue(); changed(false); $('#venueLabel').textContent = S.venue.name;
+      if (e.target.name === 'proxy') VS.restartProviders();
+      changed(false); $('#venueLabel').textContent = S.venue.name;
     });
     async function locSearch() {
       const q = $('#locQ').value.trim(); if (!q) return;
@@ -450,7 +240,7 @@
       const b = e.target.closest('[data-gh]'); if (!b) return;
       snapshot(); S.venue.geohash = b.dataset.gh; S.venue.place = b.dataset.nm.trim();
       $('#locNow').textContent = 'Using BoM location: ' + S.venue.place;
-      applyVenue(); changed(false);
+      VS.restartProviders(); changed(false);
     });
     $('#bTest').onclick = async () => {
       $('#testRes').innerHTML = '<li>Testing…</li>';
@@ -459,7 +249,7 @@
     };
     // --- safety levels ---
     const dS = $('#dSafety'), SEV = ['Info', 'Take care', 'Caution', 'Danger'];
-    const R = () => S.settings.safety;
+    const R = safetyRules;
     function lvHTML(sec, l, i) {
       const sev = '<select data-sec="' + sec + '" data-i="' + i + '" data-k="sev">' + SEV.map((n, v) => '<option value="' + v + '"' + (+l.sev === v ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>';
       const dir = sec === 'temp' ? '<select data-sec="temp" data-i="' + i + '" data-k="dir"><option value="above"' + (l.dir !== 'below' ? ' selected' : '') + '>At or above</option><option value="below"' + (l.dir === 'below' ? ' selected' : '') + '>At or below</option></select>' : '<span class="lvat">UV at or above</span>';
@@ -503,33 +293,34 @@
       if (del) R()[del].splice(+e.target.dataset.i, 1);
       changed(false); renderSafety();
     });
-    $('#sReset').onclick = () => { snapshot(); S.settings.safety = JSON.parse(JSON.stringify(LiveData.DEFAULT_SAFETY)); Widgets.setSafety(S.settings.safety); changed(false); renderSafety(); };
+    $('#sReset').onclick = () => { snapshot(); VS.ctx().addonSettings('weather').safety = JSON.parse(JSON.stringify(LiveData.DEFAULT_SAFETY)); changed(false); renderSafety(); };
 
     // --- backups ---
     async function renderBackups() {
-      const list = (await store.get('backups')) || [];
+      const list = (await VS.store.get('backups')) || [];
       $('#bkList').innerHTML = list.length ? list.map((b, k) => '<li><span>' + esc(new Date(b.at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })) + ' · ' + esc(b.label) + ' · ' + b.pages + ' pages' + (b.files ? ' · ' + b.files + ' image' + (b.files === 1 ? '' : 's') : '') + '</span><button type="button" data-bk="' + k + '">Restore</button></li>').join('') : '<li class="hint">No backups yet. One is made every time you save.</li>';
     }
-    function restore(cfg, what) {
+    async function restore(cfg, what) {
       snapshot();
-      S = normalise(JSON.parse(JSON.stringify(cfg))); applyVenue();
+      await VS.loadAddons(cfg.addons); // add-ons are restored from their URLs
+      setS(VS.normalise(JSON.parse(JSON.stringify(cfg)))); VS.restartProviders();
       cur = 0; sel = null; changed(true);
       status('Restored ' + what + '. Press Save to show it on screen.', 'warn');
       dlg.close();
     }
     $('#bkList').addEventListener('click', async e => {
       const k = e.target.dataset.bk; if (k == null) return;
-      const list = (await store.get('backups')) || [];
-      if (list[k]) restore(list[k].backup ? unpackBackup(list[k].backup) : list[k].cfg, 'the backup from ' + new Date(list[k].at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }));
+      const list = (await VS.store.get('backups')) || [];
+      if (list[k]) restore(list[k].backup ? VS.unpackBackup(list[k].backup) : list[k].cfg, 'the backup from ' + new Date(list[k].at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }));
     });
-    $('#bExport').onclick = () => download(S);
+    $('#bExport').onclick = () => VS.downloadBackup(S);
     $('#fImport').onchange = async e => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
       try {
-        const c = unpackBackup(JSON.parse(await f.text()));
+        const c = VS.unpackBackup(JSON.parse(await f.text()));
         if (!Array.isArray(c.pages)) throw new Error('no pages');
-        await addBackup(S, 'Before restoring ' + f.name);
-        restore(c, f.name);
+        await VS.addBackup(S, 'Before restoring ' + f.name);
+        await restore(c, f.name);
       } catch (err) { status('That file isn\'t a Venue Scroller backup', 'bad'); }
     };
 
@@ -537,36 +328,71 @@
     $('#bPublish').onclick = async () => {
       clearTimeout(draftT);
       S.saved = Date.now();
-      S.assets = usedAssets(S); Widgets.setAssets(S.assets);
+      S.assets = VS.usedAssets(S);
       try {
-        await store.set('config', S);
-        await addBackup(S, 'Saved');
-        await store.del('draft');
+        await VS.store.set('config', S);
+        await VS.addBackup(S, 'Saved');
+        await VS.store.del('draft');
         dirty = false;
-        if (chan) chan.postMessage('saved');
+        if (VS.chan) VS.chan.postMessage('saved');
         status('Saved. Screens open in this browser update straight away.', 'ok');
       } catch (e) { status('Could not save: ' + e.message + '. Download a backup to be safe.', 'bad'); }
     };
     window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
     async function open() {
-      const d = await store.get('draft');
-      if (d && d.cfg && (d.base || 0) === (S.saved || 0)) { S = normalise(d.cfg); applyVenue(); dirty = true; status('Unsaved changes restored', 'warn'); }
+      const d = await VS.store.get('draft');
+      if (d && d.cfg && (d.base || 0) === (S.saved || 0)) { await VS.loadAddons(d.cfg.addons); setS(VS.normalise(d.cfg)); VS.restartProviders(); dirty = true; status('Unsaved changes restored', 'warn'); }
       cur = Math.min(cur, S.pages.length - 1); render();
     }
-    return { open, stage: () => { if (!drag) renderStage(); } };
+    // --- add-ons ---
+    const dA = $('#dAddons');
+    function renderAddons() {
+      const rows = [];
+      for (const a of Object.values(VS.addons).filter(a => a.builtin)) rows.push('<li><div><b>' + esc(a.name) + '</b> <small>v' + esc(a.version) + ' · built in</small><span class="hint">' + esc(provides(a.id)) + '</span></div></li>');
+      S.addons.forEach((x, k) => {
+        const st = VS.status[x.url] || (x.on === false ? 'off' : 'not loaded');
+        const a = Object.values(VS.addons).find(y => y.url === x.url);
+        rows.push('<li><div><b>' + esc(a ? a.name : x.url) + '</b> <small>' + (a ? 'v' + esc(a.version) + ' · ' : '') + '<span class="' + (st === 'ok' ? 'ok' : /error/.test(st) ? 'bad' : '') + '">' + esc(st === 'ok' ? 'loaded' : st) + '</span></small>' +
+          '<span class="hint url">' + esc(x.url) + '</span>' + (a ? '<span class="hint">' + esc(provides(a.id)) + '</span>' : '') + '</div>' +
+          '<label class="row">On<input type="checkbox" data-adon="' + k + '"' + (x.on !== false ? ' checked' : '') + '></label><button type="button" data-addel="' + k + '" class="danger">Remove</button></li>');
+      });
+      $('#adList').innerHTML = rows.join('');
+    }
+    function provides(id) {
+      const w = Object.values(VS.widgets).filter(x => x.addon === id).map(x => x.label);
+      const t = Object.values(VS.templates).filter(x => x.addon === id).map(x => x.name);
+      return [w.length && 'Widgets: ' + w.join(', '), t.length && 'Pages: ' + t.join(', ')].filter(Boolean).join(' · ');
+    }
+    $('#bAddons').onclick = () => { renderAddons(); $('#adMsg').textContent = ''; dA.showModal(); };
+    async function addAddon() {
+      const url = $('#adUrl').value.trim(); if (!url) return;
+      if (S.addons.some(x => x.url === url)) { $('#adMsg').textContent = 'That add-on is already in the list.'; return; }
+      $('#adMsg').textContent = 'Loading…';
+      const st = await VS.loadAddon(url);
+      snapshot(); S.addons.push({ url, on: true });
+      setS(VS.normalise(S)); VS.startProviders();
+      $('#adMsg').textContent = st === 'ok' ? 'Added. Press Save to use it on screens.' : 'Added, but it ' + st.replace(/^error: /, '') + '. Check the address.';
+      $('#adUrl').value = '';
+      changed(true); renderAddons();
+    }
+    $('#adAdd').onclick = addAddon;
+    $('#adUrl').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addAddon(); } });
+    $('#adList').addEventListener('change', e => {
+      const k = e.target.dataset.adon; if (k == null) return;
+      snapshot(); S.addons[+k].on = e.target.checked; changed(false);
+      $('#adMsg').textContent = 'Saved screens load the change. Reload the screen maker to see it here.';
+    });
+    $('#adList').addEventListener('click', e => {
+      const k = e.target.dataset.addel; if (k == null) return;
+      snapshot(); S.addons.splice(+k, 1); changed(true); renderAddons();
+      $('#adMsg').textContent = 'Removed. Widgets that used it will show “missing add-on” until you delete them.';
+    });
+
+    setInterval(() => VS.tick(stage), 1000);
+    VS.subscribe(() => { if (!drag) renderStage(); });
+    return { open };
   })();
 
-  // ---------- routing ----------
-  let route = '';
-  function go() {
-    const r = location.hash === '#edit' ? 'edit' : 'play';
-    if (r === route) return;
-    route = r;
-    $('#player').hidden = r !== 'play'; $('#editor').hidden = r !== 'edit';
-    document.body.dataset.route = r;
-    if (r === 'play') { Player.start(); Player.wake(); } else { Player.stop(); Editor.open(); }
-  }
-  window.addEventListener('hashchange', go);
-  load().then(go);
+  Editor.open();
 })();

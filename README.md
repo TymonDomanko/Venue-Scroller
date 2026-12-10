@@ -2,8 +2,9 @@
 
 Digital signage for a venue. A screen cycles through pages automatically, and you build those pages in a built-in screen maker.
 
-- **Player**: open the site on the screen's browser and go full screen. Move the mouse (or tap) to show the controls. Keys: ← → to change page, space to pause.
-- **Screen maker**: open `#edit` (or tap **Edit screens**). Add pages from templates, then drag widgets around a 1920×1080 canvas.
+- **Screen** (`index.html`): open the site on the screen's browser and go full screen. Move the mouse (or tap) to show the controls. Keys: ← → to change page, space to pause. It only plays, with no editing code, so it stays light.
+- **Controller / screen maker** (`editor.html`): add pages from templates, then drag widgets around. **View screen** opens the screen in a new tab, and every **Save** updates it straight away.
+- **Add-ons**: widgets, page templates and live data all come from add-ons, including the built-in ones. Load extra add-ons by URL under **Add-ons**. See [ADDONS.md](ADDONS.md) to write your own.
 - **Fits any screen**: pages fill the whole display whatever its shape (16:9, 16:10, 4:3, ultrawide or portrait). Positions are proportional, text scales with the screen and shrinks if it would overflow. Use *Preview screen shape* in the editor to check a layout on your screen's shape.
 
 ## Timing
@@ -71,10 +72,14 @@ Everything is stored **in the browser** (IndexedDB), and nothing is sent anywher
 ## Files
 
 ```
-index.html        player + editor
+index.html             the screen (player only)
+editor.html            the controller (screen maker)
+js/core.js             shared core: add-on registry, data, config, storage, backups, rendering
+js/screen.js           player
+js/editor.js           screen maker
+addons/basics.js       built-in widgets and page templates
+addons/weather.js      built-in Weather & safety (BoM, ARPANSA UV, NSW air quality)
+addons/example-rotator.js   example add-on to copy
 css/app.css
-js/widgets.js     widget types and rendering
-js/data.js        BoM / ARPANSA / NSW air quality + safety rules
-js/app.js         player, screen maker, saving & backups
-proxy/            CORS proxy (Cloudflare Worker or Node)
+proxy/                 CORS proxy for the weather feeds (Cloudflare Worker or Node)
 ```

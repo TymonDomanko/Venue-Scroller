@@ -4,7 +4,7 @@ main = "worker.js"
 compatibility_date = "2026-11-01"
 
 [vars]
-DAILY_LIMIT = "50000"
+DAILY_LIMIT = "5000"
 # Only let your copy of the site use this worker (comma separated). Empty = any site.
 ALLOWED_ORIGINS = "https://tymondomanko.github.io"
 

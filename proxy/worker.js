@@ -7,7 +7,7 @@
 // Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
 //
 // Limits, all optional, set in the worker's Settings → Variables:
-//   DAILY_LIMIT      requests per day (UTC) before it answers 429 until midnight UTC. Default 50000.
+//   DAILY_LIMIT      requests per day (UTC) before it answers 429 until midnight UTC. Default 5000.
 //   ALLOWED_ORIGINS  comma list of sites allowed to use it, e.g. https://tymondomanko.github.io
 //                    Empty = any site. (Stops other websites using your worker; it can't stop scripts.)
 // Bindings, optional (see README):
@@ -19,7 +19,7 @@ const ROUTES = [
   ['/aq/', 'https://data.airquality.nsw.gov.au/api/Data/', 'prefix']
 ];
 const CACHE_SECONDS = 300;
-const FLUSH_EVERY = 100;           // write the shared counter to KV every N requests per instance
+const FLUSH_EVERY = 25;            // write the shared counter to KV every N requests per instance
 
 let local = { day: '', count: 0, unflushed: 0, known: 0 };
 
@@ -54,7 +54,7 @@ export async function handle(request, env = {}, ctx = null) {
   if (request.method === 'OPTIONS') return new Response(null, { headers: c.headers });
   if (!c.ok) return json({ error: 'This data worker is not open to this site.' }, 403, c.headers);
 
-  const limit = +env.DAILY_LIMIT || 50000;
+  const limit = +env.DAILY_LIMIT || 5000;
   const u = new URL(request.url);
   if (u.pathname === '/status') {
     const used = env.COUNTER ? Math.max(+(await env.COUNTER.get('day:' + today())) || 0, local.count) : local.count;

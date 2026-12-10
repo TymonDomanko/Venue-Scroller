@@ -58,10 +58,10 @@ Each page can be set to show **only at certain times**: page settings → *When 
 One small Cloudflare Worker (`proxy/worker.js`) serves every venue's live UV and air quality. Weather and radar don't use it.
 
 - It only forwards ARPANSA UV and the NSW air-quality API. Any other address gets a 404.
-- **Daily limit**: `DAILY_LIMIT` (default **50,000**). After that it answers "limit reached" until midnight UTC. `/status` shows today's count.
+- **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. `/status` shows today's count.
 - `ALLOWED_ORIGINS` stops other websites using it. Responses are cached for 5 minutes, and an optional rate limit allows 60 requests a minute per screen.
 
-**Requests per screen**: about 2 every 10 minutes (UV + air quality), so **~290 a day** for a screen running 24 hours, whatever pages it shows. 50,000 a day covers about 170 screens, and Cloudflare's free plan (100,000) about 340. An open screen maker adds the same while it's open.
+**Requests per screen**: about 2 every 10 minutes (UV + air quality), so **~290 a day** for a screen running 24 hours, whatever pages it shows. The 5,000 a day limit covers about **17 screens** running all day (more if screens are switched off overnight). An open screen maker adds the same while it's open. Raise `DAILY_LIMIT` in `proxy/wrangler.toml` if you need more; Cloudflare's free plan allows 100,000.
 
 ### Deploy it (once, by the site owner)
 

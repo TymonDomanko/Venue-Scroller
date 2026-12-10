@@ -32,6 +32,7 @@
     <div class="brand"><b>Screen maker</b><span id="venueLabel"></span></div>
     <div class="tools">
       <button id="bVenue">Venue &amp; data</button>
+      <button id="bSafety">Safety levels</button>
       <button id="bUndo" title="Undo (Ctrl+Z)">Undo</button>
       <a class="btn" href="#play" id="bPlay">▶ Play</a>
       <button id="bPublish" class="primary">Save</button>
@@ -95,10 +96,28 @@
     <button type="button" id="bTest">Test data sources</button>
     <ul id="testRes" class="hint"></ul>
     <h3>Backups</h3>
-    <p class="hint">Everything is stored in this browser only. A backup is made each time you save (the last 20 are kept). Download a backup file now and then, so you can move the setup to another screen or recover it if the browser is cleared.</p>
+    <p class="hint">Everything is stored in this browser only. A backup holds your setup (pages, widgets, timing, venue details and safety levels) and any images you've added. Looked-up data like the weather is never included. A backup is made each time you save (the last 20 are kept). Download a backup file now and then, so you can move the setup to another screen or recover it if the browser is cleared.</p>
     <div class="row2"><button type="button" id="bExport">Download backup</button><label class="btn">Restore from file<input type="file" id="fImport" accept=".json,application/json" hidden></label></div>
     <ul id="bkList"></ul>
     <menu><button value="close" class="primary">Done</button></menu>
+  </form>
+</dialog>
+
+<!-- SAFETY LEVELS DIALOG -->
+<dialog id="dSafety">
+  <form method="dialog" id="fSafety">
+    <h2>Safety levels</h2>
+    <p class="hint">These set the warnings, status colour and tips on the weather page. The highest level reached is used. Severity: Info shows tips only (no status change), and Take care, Caution and Danger set the page status.</p>
+    <p class="hint" id="sNow"></p>
+    <h3>Temperature</h3>
+    <label class="row">Compare with
+      <select id="sBasis"><option value="feels">Feels-like temperature</option><option value="air">Air temperature</option></select></label>
+    <div id="lvTemp" class="levels"></div>
+    <button type="button" data-addlv="temp">+ Add temperature level</button>
+    <h3>UV index</h3>
+    <div id="lvUV" class="levels"></div>
+    <button type="button" data-addlv="uv">+ Add UV level</button>
+    <menu><button type="button" id="sReset">Reset to defaults</button><button value="close" class="primary">Done</button></menu>
   </form>
 </dialog>
 

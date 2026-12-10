@@ -74,6 +74,8 @@ h3 { font-size: 15px; }
 .wx-tips li { font-weight: 800; font-size: .95em; padding: .35em .8em; border-radius: 999px; color: #111; }
 .wx-tips li.heat { background: #ffb37a; }
 .wx-tips li.sun { background: #ffe066; }
+.wx-tips li.cold { background: #a9d6ff; }
+.wx-tips li.cold::before { content: '❄'; }
 .wx-tips li::before { margin-right: .35em; }
 .wx-tips li.heat::before { content: '💧'; }
 .wx-tips li.sun::before { content: '☀'; }
@@ -165,3 +167,14 @@ menu { display: flex; justify-content: flex-end; padding: 0; margin: 18px 0 0; }
 #bkList button { min-height: 30px; padding: 2px 10px; font-size: 13px; }
 .shape { margin: 0; gap: 10px; justify-content: flex-start; }
 .shape select { width: auto; }
+.levels { display: grid; gap: 10px; margin-bottom: 10px; }
+.lv { border: 1px solid var(--line); border-left: 5px solid var(--lv); border-radius: 10px; padding: 10px; }
+.lv label { margin: 8px 0 0; }
+.lvrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lvrow select, .lvrow input { width: auto; }
+.lvrow input[type=number] { width: 80px; }
+.lvrow input[data-k=name] { flex: 1 1 140px; }
+.lvrow .unit, .lvat { color: var(--mute); font-size: 14px; }
+.lvrow button { margin-left: auto; }
+menu { gap: 8px; }
+dialog menu { position: sticky; bottom: -22px; background: #fff; padding: 12px 0; margin-bottom: -10px; border-top: 1px solid var(--line); }

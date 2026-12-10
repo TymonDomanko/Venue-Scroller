@@ -23,9 +23,19 @@ Text, tickers and QR codes can use venue data that is filled in live:
 - **Live UV**: ARPANSA's real-time UV network (nearest monitoring city)
 - **Air quality**: NSW air-quality monitoring network (nearest station within 60 km; NSW only)
 
-It shows quick tips (hot-weather tips from 26° feels-like, sun tips from UV 3, both editable per widget), a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, fire danger, rain, air quality and active BoM warnings. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
+It shows quick tips, a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, fire danger, rain, air quality and active BoM warnings. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
 
 The advice is general guidance. Always follow official BoM warnings, emergency services and your site's own safety procedures.
+
+### Safety levels (editable)
+
+Screen maker → **Safety levels**. Temperature and UV each have a list of levels, and you can add as many as you like. Each level has:
+
+- a trigger: temperature *at or above* (heat) or *at or below* (cold), or UV *at or above*
+- a name (e.g. "Very hot") and a severity: **Info** (tips only), **Take care**, **Caution** or **Danger**, which sets the page's status colour
+- the action shown on screen (optional) and its tips, one per line
+
+The highest level reached is used. Temperature can compare against feels-like or air temperature. The defaults are Warm 26°, Hot 30°, Very hot 35°, Extreme heat 40° and Cold 8°, plus UV Moderate 3, High 6, Very high 8 and Extreme 11. **Reset to defaults** puts them back.
 
 ### Setting the location
 
@@ -53,6 +63,7 @@ BoM's location API is the one its own website uses. It is not an official public
 
 Everything is stored **in the browser** (IndexedDB), and nothing is sent anywhere. Run the screen and the screen maker in the same browser: press **Save** in the screen maker and any screen tab open in that browser updates straight away.
 
+- **What's in a backup**: your setup (pages, widgets, timing, venue details, safety levels) plus the images you've added, stored as separate files inside the backup. Looked-up data (weather, UV, air quality) is never included.
 - **Automatic backups**: every save also keeps a snapshot. The last 20 are listed under **Venue & data → Backups**, each with a **Restore** button.
 - **Backup file**: **Download backup** saves a `.json` file. **Restore from file** loads one, which is how you copy a setup to another screen or recover after the browser's data is cleared. Restoring a file first backs up what's there.
 - Restored setups show in the editor first. Press **Save** to put them on screen.

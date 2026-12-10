@@ -167,24 +167,63 @@
   const uvCat = i => i == null ? '' : i < 3 ? 'Low' : i < 6 ? 'Moderate' : i < 8 ? 'High' : i < 11 ? 'Very high' : 'Extreme';
   const tm = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', ''); };
 
-  function safety(L) {
-    const a = [];
+  // Editable temperature and UV levels. sev: 0 info, 1 take care, 2 caution, 3 danger.
+  // Temperature levels trigger "at or above" (heat) or "at or below" (cold) their value.
+  const DEFAULT_SAFETY = {
+    tempBasis: 'feels',
+    temp: [
+      { dir: 'above', at: 26, name: 'Warm', sev: 0, action: '', tips: 'Drink plenty of water\nStay Zooper Doopered\nRest in the shade' },
+      { dir: 'above', at: 30, name: 'Hot', sev: 1, action: 'Keep water handy and take breaks in the shade.', tips: 'Drink plenty of water\nStay Zooper Doopered\nRest in the shade\nWear light, loose clothes' },
+      { dir: 'above', at: 35, name: 'Very hot', sev: 2, action: 'Drink water every 15–20 minutes, take shade breaks and watch each other for dizziness or cramps.', tips: 'Drink water every 15 minutes\nStay Zooper Doopered\nStay in the shade\nCheck on each other' },
+      { dir: 'above', at: 40, name: 'Extreme heat', sev: 3, action: 'Reschedule heavy work, rest in cool shade often, and call 000 for confusion, collapse or hot dry skin.', tips: 'Stay indoors if you can\nDrink water constantly\nStay Zooper Doopered\nCheck on each other' },
+      { dir: 'below', at: 8, name: 'Cold', sev: 1, action: 'Dress in layers and take warm breaks.', tips: 'Wear layers\nGrab a warm drink' }
+    ],
+    uv: [
+      { at: 3, name: 'Moderate', sev: 1, action: 'Sun protection needed: hat, sunscreen and sunnies outdoors.', tips: 'Avoid direct sun\nWear a hat\nApply sunscreen\nPop on sunnies' },
+      { at: 6, name: 'High', sev: 1, action: 'Sunscreen every 2 hours, hat and sunnies, and seek shade.', tips: 'Avoid direct sun\nWear a hat\nApply sunscreen\nPop on sunnies' },
+      { at: 8, name: 'Very high', sev: 2, action: 'SPF50+ sunscreen every 2 hours, broad-brim hat, shirt, sunnies and shade.', tips: 'Avoid direct sun\nWear a broad-brim hat\nSPF50+ sunscreen\nCover up' },
+      { at: 11, name: 'Extreme', sev: 3, action: 'Avoid the sun in the middle of the day. Slip, slop, slap, seek and slide.', tips: 'Stay out of the sun\nWear a broad-brim hat\nSPF50+ sunscreen\nCover up' }
+    ]
+  };
+  const lines = t => String(t || '').split('\n').map(v => v.trim()).filter(Boolean);
+  // the highest heat level reached, or the coldest cold level reached
+  function matchTemp(v, levels) {
+    if (v == null) return null;
+    const up = levels.filter(l => l.dir !== 'below' && v >= +l.at).sort((a, b) => b.at - a.at)[0];
+    const dn = levels.filter(l => l.dir === 'below' && v <= +l.at).sort((a, b) => a.at - b.at)[0];
+    return up || dn || null;
+  }
+  const matchUV = (v, levels) => v == null ? null : levels.filter(l => v >= +l.at).sort((a, b) => b.at - a.at)[0] || null;
+
+  function safety(L, R) {
+    R = R || DEFAULT_SAFETY;
+    const a = [], tips = [];
     const add = (lv, icon, text) => a.push({ lv, icon, text });
     const w = L.wx || {}, d = L.day || {};
     const temp = w.temp, feels = w.temp_feels_like != null ? w.temp_feels_like : w.temp;
     const rh = w.humidity;
     const gust = Math.max(w.gust && w.gust.speed_kilometre || 0, w.wind && w.wind.speed_kilometre || 0);
     const uvNow = L.uv && L.uv.index, uvMax = d.uv && d.uv.max_index;
+    // with no live UV reading, use today's forecast peak while BoM's sun-protection window is on
+    const inWin = d.uv && d.uv.start_time && Date.now() >= Date.parse(d.uv.start_time) && Date.now() <= Date.parse(d.uv.end_time);
+    const uvVal = uvNow != null ? uvNow : inWin ? uvMax : null;
 
     for (const x of (L.warn || [])) {
       const t = x.short_title || x.title || 'Weather warning';
       add(/severe|thunder|fire|flood|cyclone|extreme|heat/i.test(t) ? 3 : 2, '⚠', t + ' — follow BoM and emergency service advice.');
     }
-    if (feels != null) {
-      if (feels >= 40) add(3, '🌡', 'Extreme heat: reschedule heavy work, rest in cool shade often, and call 000 for confusion, collapse or hot dry skin.');
-      else if (feels >= 35) add(2, '🌡', 'Hot: drink water every 15–20 minutes, take shade breaks and watch each other for dizziness or cramps.');
-      else if (feels >= 30) add(1, '🌡', 'Warm: keep water handy and take breaks in the shade.');
-      else if (feels <= 5) add(1, '🧥', 'Cold: dress in layers and take warm breaks.');
+    const tv = R.tempBasis === 'air' ? temp : feels;
+    const tl = matchTemp(tv, R.temp || []);
+    if (tl) {
+      if (tl.action) add(+tl.sev || 0, tl.dir === 'below' ? '🧥' : '🌡', tl.name + ': ' + tl.action);
+      lines(tl.tips).forEach(t => tips.push(['heat', t, tl.dir === 'below' ? 'cold' : 'heat']));
+    }
+    const ul = matchUV(uvVal, R.uv || []);
+    if (ul) {
+      if (ul.action) add(+ul.sev || 0, '☀', 'UV ' + ul.name.toLowerCase() + ': ' + ul.action);
+      lines(ul.tips).forEach(t => tips.push(['sun', t]));
+    } else if (uvMax >= 3 && d.uv && d.uv.start_time && !inWin && Date.now() < Date.parse(d.uv.start_time)) {
+      add(0, '☀', 'Sun protection needed ' + tm(d.uv.start_time) + '–' + tm(d.uv.end_time) + ' (UV peaks at ' + uvMax + ').');
     }
     if (rh != null && temp != null) {
       if (rh >= 70 && temp >= 26) add(1, '💧', 'Humid: sweat cools you less, so slow the pace and rest more often.');
@@ -193,11 +232,6 @@
     if (gust >= 75) add(3, '💨', 'Damaging gusts: keep people clear of marquees and temporary structures, and stop all work at height.');
     else if (gust >= 45) add(2, '💨', 'Strong gusts: stop elevating-work-platform use (many are rated to 45 km/h), lower banners and flags, secure A-frames and umbrellas.');
     else if (gust >= 30) add(1, '💨', 'Breezy: secure loose signs, umbrellas, bins and banners.');
-    const uvRef = Math.max(uvNow || 0, 0);
-    if (uvRef >= 11) add(3, '☀', 'Extreme UV: avoid the sun in the middle of the day. Slip, slop, slap, seek and slide.');
-    else if (uvRef >= 8) add(2, '☀', 'Very high UV: SPF50+ sunscreen every 2 hours, broad-brim hat, shirt, sunnies and shade.');
-    else if (uvRef >= 3) add(1, '☀', 'UV ' + uvCat(uvRef).toLowerCase() + ': hat, sunscreen and sunnies outdoors.');
-    else if (uvMax >= 3 && d.uv.start_time) add(1, '☀', 'Sun protection needed ' + tm(d.uv.start_time) + '–' + tm(d.uv.end_time) + ' (UV peaks at ' + uvMax + ').');
     if (d.fire_danger && /high|extreme|catastrophic/i.test(d.fire_danger)) {
       const fd = d.fire_danger;
       add(/catastrophic/i.test(fd) ? 3 : /extreme/i.test(fd) ? 2 : 1, '🔥', 'Fire danger ' + fd + ': no hot work outdoors and know the evacuation plan.');
@@ -211,8 +245,8 @@
     a.sort((x, y) => y.lv - x.lv);
     const level = a.reduce((m, x) => Math.max(m, x.lv), 0);
     if (!a.length) add(0, '✓', 'Conditions are comfortable. No special precautions right now.');
-    return { level, label: ['All good', 'Take care', 'Caution', 'Danger'][level], items: a };
+    return { level, label: ['All good', 'Take care', 'Caution', 'Danger'][level], items: a, tips: [...new Map(tips.map(t => [t[1].toLowerCase(), t])).values()], temp: tl, uv: ul };
   }
 
-  window.LiveData = { configure, refresh, test, searchBom, subscribe: f => subs.add(f), get: () => live, safety, uvCat, geoDecode, tm };
+  window.LiveData = { configure, refresh, test, searchBom, subscribe: f => subs.add(f), get: () => live, safety, DEFAULT_SAFETY, uvCat, geoDecode, tm };
 })();

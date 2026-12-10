@@ -62,7 +62,17 @@
     if (!c || !Array.isArray(c.pages)) return sample();
     c.venue = Object.assign({}, sample().venue, { sample: false }, c.venue);
     c.settings = Object.assign({ base: 12, transition: 'fade', bar: true }, c.settings);
+    const sd = JSON.parse(JSON.stringify(LiveData.DEFAULT_SAFETY));
+    c.settings.safety = Object.assign(sd, c.settings.safety);
+    if (!Array.isArray(c.settings.safety.temp)) c.settings.safety.temp = sd.temp;
+    if (!Array.isArray(c.settings.safety.uv)) c.settings.safety.uv = sd.uv;
+    c.assets = c.assets && typeof c.assets === 'object' ? c.assets : {};
     c.pages.forEach(p => { p.id = p.id || uid(); p.mult = +p.mult || 1; if (p.enabled == null) p.enabled = true; p.widgets = (p.widgets || []).map(w => Object.assign({}, TYPES[w.type] ? TYPES[w.type].def : {}, w, { id: w.id || uid() })); });
+    // older setups kept images inside the widget: move them into the files list
+    c.pages.forEach(p => p.widgets.forEach(w => {
+      delete w.heatTips; delete w.uvTips;
+      if (/^data:image\//.test(w.src || '')) { const id = uid(); c.assets[id] = { name: 'image', type: w.src.slice(5, w.src.indexOf(';')), data: w.src }; w.src = 'asset:' + id; }
+    }));
     return c;
   }
 
@@ -90,7 +100,7 @@
     applyVenue();
   }
   function applyVenue() {
-    Widgets.setVenue(S.venue);
+    Widgets.setVenue(S.venue); Widgets.setAssets(S.assets); Widgets.setSafety(S.settings.safety);
     LiveData.configure({ geohash: S.venue.geohash, proxy: S.venue.proxy });
   }
   // another tab (e.g. the screen maker) saved: update this screen straight away
@@ -101,15 +111,33 @@
 
   // ---------- backups ----------
   const MAX_BACKUPS = 20;
+  // A backup is your setup only: pages, widgets, timing, venue details, safety levels and the
+  // files you added (images). Looked-up data (weather, UV, air quality) is never included.
+  function usedAssets(cfg) {
+    const used = new Set();
+    cfg.pages.forEach(p => p.widgets.forEach(w => { const m = /^asset:(.+)$/.exec(w.src || ''); if (m) used.add(m[1]); }));
+    const out = {};
+    for (const id of used) if (cfg.assets[id]) out[id] = cfg.assets[id];
+    return out;
+  }
+  function packBackup(cfg) {
+    const config = JSON.parse(JSON.stringify(cfg)); delete config.assets;
+    return { app: 'venue-scroller', kind: 'backup', version: 2, exported: new Date().toISOString(), config, files: usedAssets(cfg) };
+  }
+  function unpackBackup(b) {
+    if (b && b.kind === 'backup' && b.config) return Object.assign({}, b.config, { assets: b.files || {} });
+    if (b && Array.isArray(b.pages)) return b; // older backup files
+    throw new Error('not a backup');
+  }
   async function addBackup(cfg, label) {
     const list = (await store.get('backups')) || [];
-    list.unshift({ at: Date.now(), label, pages: cfg.pages.length, cfg });
+    list.unshift({ at: Date.now(), label, pages: cfg.pages.length, files: Object.keys(usedAssets(cfg)).length, backup: packBackup(cfg) });
     await store.set('backups', list.slice(0, MAX_BACKUPS));
   }
   function download(cfg) {
     const d = new Date(), p = n => String(n).padStart(2, '0');
     const name = 'venue-scroller-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
-    const blob = new Blob([JSON.stringify(Object.assign({ app: 'venue-scroller' }, cfg), null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(packBackup(cfg), null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -241,7 +269,7 @@
       if (kind === 'chk') return '<label class="row" for="' + id + '">' + label + '<input type="checkbox" id="' + id + '" data-k="' + k + '"' + (o[k] ? ' checked' : '') + '></label>';
       if (kind === 'sel') return '<label for="' + id + '">' + label + '<select id="' + id + '" data-k="' + k + '">' + opts.map(x => '<option' + (String(x) === String(v) ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>';
       if (kind === 'area') return '<label for="' + id + '">' + label + '<textarea id="' + id + '" data-k="' + k + '" rows="4">' + esc(v) + '</textarea></label>';
-      if (kind === 'img') return '<label>' + label + '<input type="file" accept="image/*" data-k="' + k + '" data-img="1"></label>' + (o.src ? '<button data-clear="src">Remove image</button>' : '');
+      if (kind === 'img') { const a = S.assets[String(o.src || '').replace(/^asset:/, '')]; return '<label>' + label + '<input type="file" accept="image/*" data-k="' + k + '" data-img="1"></label>' + (o.src ? '<p class="hint">' + esc(a ? a.name : 'Image') + '</p><button data-clear="src">Remove image</button>' : ''); }
       const t = { num: 'number', color: 'color', time: 'time', datetime: 'datetime-local' }[kind] || 'text';
       return '<label for="' + id + '">' + label + '<input id="' + id + '" type="' + t + '" data-k="' + k + '" value="' + esc(v) + '"' + (kind === 'num' ? ' step="any"' : '') + '></label>';
     }
@@ -289,7 +317,10 @@
     $('#insp').addEventListener('change', async e => {
       if (!e.target.dataset.img) return;
       const f = e.target.files[0], w = widget(); if (!f || !w) return;
-      snapshot(); w.src = await shrink(f); changed(true);
+      snapshot();
+      const data = await shrink(f); if (!data) return;
+      const id = uid(); S.assets[id] = { name: f.name, type: data.slice(5, data.indexOf(';')), data }; w.src = 'asset:' + id;
+      Widgets.setAssets(S.assets); changed(true);
     });
     $('#insp').addEventListener('click', e => {
       const a = e.target.dataset.act, c = e.target.dataset.clear, p = page(), w = widget();
@@ -426,10 +457,58 @@
       const r = await LiveData.test();
       $('#testRes').innerHTML = r.map(([n, ok, m]) => '<li class="' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓ ' : '✕ ') + esc(n) + ': ' + esc(m) + '</li>').join('');
     };
+    // --- safety levels ---
+    const dS = $('#dSafety'), SEV = ['Info', 'Take care', 'Caution', 'Danger'];
+    const R = () => S.settings.safety;
+    function lvHTML(sec, l, i) {
+      const sev = '<select data-sec="' + sec + '" data-i="' + i + '" data-k="sev">' + SEV.map((n, v) => '<option value="' + v + '"' + (+l.sev === v ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>';
+      const dir = sec === 'temp' ? '<select data-sec="temp" data-i="' + i + '" data-k="dir"><option value="above"' + (l.dir !== 'below' ? ' selected' : '') + '>At or above</option><option value="below"' + (l.dir === 'below' ? ' selected' : '') + '>At or below</option></select>' : '<span class="lvat">UV at or above</span>';
+      return '<div class="lv" style="--lv:' + ['#2e9e5b', '#f2c230', '#ff8a1f', '#e5322d'][+l.sev || 0] + '">' +
+        '<div class="lvrow">' + dir + '<input type="number" step="any" data-sec="' + sec + '" data-i="' + i + '" data-k="at" value="' + esc(l.at) + '" aria-label="Value"><span class="unit">' + (sec === 'temp' ? '°C' : '') + '</span>' +
+        '<input data-sec="' + sec + '" data-i="' + i + '" data-k="name" value="' + esc(l.name) + '" placeholder="Name" aria-label="Level name">' + sev +
+        '<button type="button" data-dellv="' + sec + '" data-i="' + i + '" title="Remove level">✕</button></div>' +
+        '<label>Action shown on screen<input data-sec="' + sec + '" data-i="' + i + '" data-k="action" value="' + esc(l.action) + '" placeholder="Leave empty to show tips only"></label>' +
+        '<label>Tips (one per line)<textarea rows="3" data-sec="' + sec + '" data-i="' + i + '" data-k="tips">' + esc(l.tips) + '</textarea></label></div>';
+    }
+    function sortLv() { R().temp.sort((a, b) => (a.dir === 'below') - (b.dir === 'below') || a.at - b.at); R().uv.sort((a, b) => a.at - b.at); }
+    function renderSafety() {
+      $('#sBasis').value = R().tempBasis || 'feels';
+      $('#lvTemp').innerHTML = R().temp.map((l, i) => lvHTML('temp', l, i)).join('') || '<p class="hint">No temperature levels.</p>';
+      $('#lvUV').innerHTML = R().uv.map((l, i) => lvHTML('uv', l, i)).join('') || '<p class="hint">No UV levels.</p>';
+      sNow();
+    }
+    function sNow() {
+      const L = LiveData.get(), r = LiveData.safety(L, R());
+      const t = L.wx ? (R().tempBasis === 'air' ? L.wx.temp : L.wx.temp_feels_like) : null;
+      $('#sNow').textContent = L.wx ? 'Right now: ' + (t != null ? Math.round(t) + '° → ' + (r.temp ? r.temp.name : 'no level') : 'no temperature') + ' · UV ' + (L.uv && L.uv.index != null ? L.uv.index.toFixed(0) : '–') + ' → ' + (r.uv ? r.uv.name : 'no level') + ' · status: ' + r.label : 'Live weather isn\'t loaded yet, so levels can\'t be previewed.';
+    }
+    $('#bSafety').onclick = () => { sortLv(); renderSafety(); dS.showModal(); };
+    dS.addEventListener('close', () => { sortLv(); });
+    $('#fSafety').addEventListener('input', e => {
+      const t = e.target;
+      if (t.id === 'sBasis') { snapshot(); R().tempBasis = t.value; changed(false); sNow(); return; }
+      const sec = t.dataset.sec; if (!sec) return;
+      const l = R()[sec][+t.dataset.i]; if (!l) return;
+      snapshot();
+      l[t.dataset.k] = t.dataset.k === 'at' ? (t.value === '' ? 0 : +t.value) : t.dataset.k === 'sev' ? +t.value : t.value;
+      if (t.dataset.k === 'sev') t.closest('.lv').style.setProperty('--lv', ['#2e9e5b', '#f2c230', '#ff8a1f', '#e5322d'][+t.value]);
+      changed(false); sNow();
+    });
+    $('#fSafety').addEventListener('click', e => {
+      const add = e.target.dataset.addlv, del = e.target.dataset.dellv;
+      if (!add && !del) return;
+      snapshot();
+      if (add === 'temp') R().temp.push({ dir: 'above', at: 45, name: 'New level', sev: 3, action: '', tips: '' });
+      if (add === 'uv') R().uv.push({ at: 14, name: 'New level', sev: 3, action: '', tips: '' });
+      if (del) R()[del].splice(+e.target.dataset.i, 1);
+      changed(false); renderSafety();
+    });
+    $('#sReset').onclick = () => { snapshot(); S.settings.safety = JSON.parse(JSON.stringify(LiveData.DEFAULT_SAFETY)); Widgets.setSafety(S.settings.safety); changed(false); renderSafety(); };
+
     // --- backups ---
     async function renderBackups() {
       const list = (await store.get('backups')) || [];
-      $('#bkList').innerHTML = list.length ? list.map((b, k) => '<li><span>' + esc(new Date(b.at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })) + ' · ' + esc(b.label) + ' · ' + b.pages + ' pages</span><button type="button" data-bk="' + k + '">Restore</button></li>').join('') : '<li class="hint">No backups yet. One is made every time you save.</li>';
+      $('#bkList').innerHTML = list.length ? list.map((b, k) => '<li><span>' + esc(new Date(b.at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })) + ' · ' + esc(b.label) + ' · ' + b.pages + ' pages' + (b.files ? ' · ' + b.files + ' image' + (b.files === 1 ? '' : 's') : '') + '</span><button type="button" data-bk="' + k + '">Restore</button></li>').join('') : '<li class="hint">No backups yet. One is made every time you save.</li>';
     }
     function restore(cfg, what) {
       snapshot();
@@ -441,13 +520,13 @@
     $('#bkList').addEventListener('click', async e => {
       const k = e.target.dataset.bk; if (k == null) return;
       const list = (await store.get('backups')) || [];
-      if (list[k]) restore(list[k].cfg, 'the backup from ' + new Date(list[k].at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }));
+      if (list[k]) restore(list[k].backup ? unpackBackup(list[k].backup) : list[k].cfg, 'the backup from ' + new Date(list[k].at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }));
     });
     $('#bExport').onclick = () => download(S);
     $('#fImport').onchange = async e => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
       try {
-        const c = JSON.parse(await f.text());
+        const c = unpackBackup(JSON.parse(await f.text()));
         if (!Array.isArray(c.pages)) throw new Error('no pages');
         await addBackup(S, 'Before restoring ' + f.name);
         restore(c, f.name);
@@ -458,6 +537,7 @@
     $('#bPublish').onclick = async () => {
       clearTimeout(draftT);
       S.saved = Date.now();
+      S.assets = usedAssets(S); Widgets.setAssets(S.assets);
       try {
         await store.set('config', S);
         await addBackup(S, 'Saved');

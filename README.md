@@ -23,8 +23,12 @@ Text, tickers and QR codes can use venue data that is filled in live:
 | Data | Source | Licence / terms | How it's fetched |
 |---|---|---|---|
 | Temperature, feels-like, humidity, wind, gusts, conditions, today's max, rain chance, UV forecast | [Open-Meteo](https://open-meteo.com) | CC BY 4.0. Free for non-commercial use (under 10,000 calls a day). **Businesses need an Open-Meteo API key** (Venue & data → Commercial use) | straight from the browser |
-| Live UV | ARPANSA real-time UV network | free for app developers, with a reliance disclaimer ("indicative only" on screen) | through the data worker |
-| Air quality | NSW air-quality monitoring network (NSW only) | CC BY 3.0 AU | through the data worker |
+| UV now | **Measured:** ARPANSA real-time UV network (nearest of ~13 sensor cities), shown as "indicative only". **Modelled:** Open-Meteo forecast UV for the exact location | ARPANSA: free with disclaimer. Open-Meteo: as above | measured through a data worker; modelled straight from the browser |
+| Air quality | **Measured:** NSW air-quality network, nearest station within 60 km (NSW only). **Modelled:** CAMS (Copernicus) via Open-Meteo, anywhere in Australia, ~40 km resolution | NSW: CC BY 3.0 AU. Open-Meteo: as above | measured through a data worker; modelled straight from the browser |
+
+**No worker needed.** Without a data worker, UV and air quality are modelled by Open-Meteo, so a fresh copy of the site works fully with no setup. With a worker (the shared one in `js/config.js`, or a venue's own), the screen uses the measured readings and falls back to the modelled ones if a sensor is offline or the venue is outside NSW. The screen footer always says which source is in use.
+
+Modelled air quality uses the NSW category thresholds for 1-hour averages (PM2.5 25/50/100/300 µg/m³, PM10 50/100/200/600, ozone 6.7/10/15/20 pphm, NO2 8/12/18/24 pphm), so the categories, safety levels and actions behave the same either way.
 
 It shows quick tips, a status (All good / Take care / Caution / Danger) and up to five plain-language actions, covering heat, humidity, wind (elevating work platforms, banners, A-frames), UV, thunderstorms, rain and air quality. Data refreshes every 10 minutes, and the last good reading is kept if a source drops out.
 
@@ -55,7 +59,7 @@ Each page can be set to show **only at certain times**: page settings → *When 
 
 ## The shared data worker
 
-One small Cloudflare Worker (`proxy/worker.js`) serves every venue's live UV and air quality. Weather and radar don't use it.
+One small Cloudflare Worker (`proxy/worker.js`) serves every venue's **measured** UV and air quality. It's optional: without it, those come from Open-Meteo's models. Weather and radar never use it.
 
 - It only forwards ARPANSA UV and the NSW air-quality API. Any other address gets a 404.
 - **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. `/status` shows today's count.

@@ -71,7 +71,7 @@
   const compass = d => d == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(d / 22.5) % 16];
   async function loadWeather() {
     const q = '/v1/forecast?latitude=' + cfg.lat + '&longitude=' + cfg.lon + '&timezone=auto&forecast_days=1&wind_speed_unit=kmh' +
-      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day' +
+      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day,uv_index' +
       '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&hourly=uv_index';
     try {
       const j = await om('api', q), c = j.current || {}, dl = j.daily || {}, h = j.hourly || {};
@@ -82,7 +82,7 @@
         temp: c.temperature_2m, temp_feels_like: c.apparent_temperature, humidity: c.relative_humidity_2m, precip: c.precipitation,
         wind: { speed_kilometre: c.wind_speed_10m != null ? Math.round(c.wind_speed_10m) : null, direction: compass(c.wind_direction_10m) },
         gust: { speed_kilometre: c.wind_gusts_10m != null ? Math.round(c.wind_gusts_10m) : null },
-        station: { name: 'Open-Meteo forecast' }, code: c.weather_code
+        station: { name: 'Open-Meteo forecast' }, code: c.weather_code, uv: c.uv_index
       };
       live.day = {
         short_text: WMO[c.weather_code] || 'Current conditions', code: c.weather_code,
@@ -97,6 +97,7 @@
 
   // --- ARPANSA UV ---
   async function loadUV(pos) {
+    if (!cfg.proxy) throw new Error('no data worker');
     const site = pos ? UV_SITES.slice().sort((a, b) => dist(pos.lat, pos.lon, a[1], a[2]) - dist(pos.lat, pos.lon, b[1], b[2]))[0] : UV_SITES[11];
     try {
       const r = await fetch(url('uv'));
@@ -109,9 +110,10 @@
       if (!el) throw new Error('UV site not found');
       const v = parseFloat(el.querySelector('index') && el.querySelector('index').textContent);
       const st = (el.querySelector('status') || {}).textContent || 'ok';
-      live.uv = { index: isNaN(v) ? null : v, site: site[0], time: (el.querySelector('time') || {}).textContent || '', ok: /ok/i.test(st) };
+      live.uv = { src: 'measured', index: isNaN(v) ? null : v, site: site[0], time: (el.querySelector('time') || {}).textContent || '', ok: /ok/i.test(st) };
+      if (isNaN(v) || !/ok/i.test(st)) throw new Error('UV sensor offline');
       delete live.errors.uv;
-    } catch (e) { live.errors.uv = String(e.message || e); }
+    } catch (e) { live.errors.uv = String(e.message || e); throw e; }
   }
 
   // --- NSW air quality ---
@@ -119,6 +121,7 @@
   const fmtD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   async function loadAQ(pos) {
     if (!pos) return;
+    if (!cfg.proxy) throw new Error('no data worker');
     try {
       if (!aqSites) aqSites = await getJSON('aq', 'get_SiteDetails');
       // the published guide has lat/lon swapped in places, so accept either
@@ -128,7 +131,7 @@
         return { id: s.Site_Id, name: s.SiteName, d: dist(pos.lat, pos.lon, la, lo) };
       }).filter(s => isFinite(s.d)).sort((a, b) => a.d - b.d);
       const site = pts[0];
-      if (!site || site.d > 60) { live.aq = { none: true }; return; }
+      if (!site || site.d > 60) throw new Error('no NSW monitor within 60 km');
       const now = new Date(), y = new Date(now - 864e5), t = new Date(+now + 864e5);
       const rows = await getJSON('aq', 'get_Observations', {
         Parameters: ['PM2.5', 'PM10', 'OZONE', 'NO2'], Sites: [site.id],
@@ -146,15 +149,41 @@
       const rank = c => order.findIndex(o => o.toLowerCase() === String(c || '').toLowerCase());
       let worst = null, by = null;
       for (const [code, x] of Object.entries(latest)) if (rank(x.cat) > rank(worst)) { worst = x.cat; by = code; }
-      live.aq = { site: site.name, cat: worst, by, values: latest, rank: rank(worst) };
+      if (!worst) throw new Error('no current readings');
+      live.aq = { src: 'measured', site: site.name, cat: worst, by, values: latest, rank: rank(worst) };
       delete live.errors.aq;
-    } catch (e) { live.errors.aq = String(e.message || e); }
+    } catch (e) { live.errors.aq = String(e.message || e); throw e; }
+  }
+
+  // --- modelled fallbacks (Open-Meteo), used when there's no data worker or a measured source fails ---
+  // NSW air quality categories for 1-hour averages (µg/m³; ozone and NO2 converted from pphm at 25 °C)
+  const AQC = [['PM2.5', 'pm2_5', [25, 50, 100, 300]], ['PM10', 'pm10', [50, 100, 200, 600]],
+               ['OZONE', 'ozone', [131, 196, 294, 392]], ['NO2', 'nitrogen_dioxide', [150, 226, 338, 451]]];
+  const CATS = ['Good', 'Fair', 'Poor', 'Very poor', 'Extremely poor'];
+  async function modelAQ(pos) {
+    const j = await om('air-quality-api', '/v1/air-quality?latitude=' + pos.lat + '&longitude=' + pos.lon + '&timezone=auto&current=pm2_5,pm10,ozone,nitrogen_dioxide');
+    const c = j.current || {}; let rank = -1, by = null; const values = {};
+    for (const [name, key, b] of AQC) {
+      const v = c[key]; if (v == null) continue;
+      const r = b.filter(x => v >= x).length; values[name] = { v, cat: CATS[r] };
+      if (r > rank) { rank = r; by = name; }
+    }
+    if (rank < 0) throw new Error('no modelled air quality');
+    live.aq = { src: 'modelled', site: 'CAMS model', cat: CATS[rank], by, values, rank };
+  }
+  function modelUV() {
+    const v = live.wx && live.wx.uv;
+    live.uv = v == null ? null : { src: 'modelled', index: v, site: 'forecast', ok: true };
   }
 
   async function refresh() {
     if (cfg.lat == null || cfg.lon == null) { live.errors.wx = 'No weather location set'; return; }
     const pos = { lat: cfg.lat, lon: cfg.lon };
-    await Promise.all([loadWeather(), loadUV(pos), loadAQ(pos)]);
+    await loadWeather();
+    await Promise.all([
+      loadUV(pos).catch(() => modelUV()),
+      loadAQ(pos).catch(() => modelAQ(pos).catch(e => { live.errors.aq = String(e.message || e); live.aq = null; }))
+    ]);
     live.at = Date.now();
     try { localStorage.setItem('vs-live', JSON.stringify(live)); } catch (e) {}
     emit();
@@ -172,10 +201,13 @@
     const out = [];
     const t = async (name, f) => { try { await f(); out.push([name, true, 'OK']); } catch (e) { out.push([name, !!e.ok, String(e.message || e)]); } };
     if (cfg.proxy) await t('Data worker', async () => { const r = await fetch(cfg.proxy.replace(/\/+$/, '') + '/status'); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); throw Object.assign(new Error(j.used + ' of ' + j.limit + ' requests used today'), { ok: true }); });
-    else out.push(['Data worker', false, 'No data worker set: the site owner adds the shared one in js/config.js, or set your own below']);
+    else out.push(['Data worker', true, 'None set, so UV and air quality are modelled by Open-Meteo. Add a worker for measured readings']);
+    await t('Open-Meteo air quality (modelled)', () => om('air-quality-api', '/v1/air-quality?latitude=-33.87&longitude=151.21&current=pm2_5'));
     await t('Open-Meteo weather', () => om('api', '/v1/forecast?latitude=-33.87&longitude=151.21&current=temperature_2m'));
-    await t('ARPANSA UV', async () => { const r = await fetch(url('uv')); if (!r.ok) throw new Error('HTTP ' + r.status); });
-    await t('NSW air quality', () => getJSON('aq', 'get_SiteDetails'));
+    if (cfg.proxy) {
+      await t('ARPANSA UV (measured)', async () => { const r = await fetch(url('uv')); if (!r.ok) throw new Error('HTTP ' + r.status); });
+      await t('NSW air quality (measured)', () => getJSON('aq', 'get_SiteDetails'));
+    }
     return out;
   }
 
@@ -288,17 +320,17 @@
     if (w.tUV) {
       const u = L.uv && L.uv.index != null ? L.uv.index : null;
       const lv = u == null ? null : u >= 11 ? 3 : u >= 8 ? 2 : u >= 3 ? 1 : 0;
-      tile('UV', u != null ? u.toFixed(0) : (d.uv && d.uv.max_index != null ? d.uv.max_index : '–'), (s.uv ? esc(s.uv.name) : u != null ? uvCat(u) : 'Max today') + (u != null && d.uv && d.uv.max_index ? ' · max ' + d.uv.max_index : ''), s.uv ? +s.uv.sev : lv);
+      tile('UV', u != null ? u.toFixed(0) : (d.uv && d.uv.max_index != null ? d.uv.max_index : '–'), (s.uv ? esc(s.uv.name) : u != null ? uvCat(u) : 'Max today') + (u != null && d.uv && d.uv.max_index ? ' · max ' + d.uv.max_index : '') + (L.uv && L.uv.src === 'modelled' ? ' · forecast' : ''), s.uv ? +s.uv.sev : lv);
     }
     if (w.tAQ) {
       const a = L.aq;
-      if (a && a.cat) tile('Air quality', esc(a.cat), 'Main: ' + esc(a.by || '–'), [0, 0, 1, 2, 3, 3][a.rank] != null ? [0, 0, 1, 2, 3, 3][a.rank] : null);
-      else tile('Air quality', '–', a && a.none ? 'No NSW monitor nearby' : 'Loading');
+      if (a && a.cat) tile('Air quality', esc(a.cat), 'Main: ' + esc(a.by === 'OZONE' ? 'Ozone' : a.by || '–') + (a.src === 'modelled' ? ' · modelled' : ''), [0, 0, 1, 2, 3, 3][a.rank] != null ? [0, 0, 1, 2, 3, 3][a.rank] : null);
+      else tile('Air quality', '–', L.errors && L.errors.aq ? 'Unavailable' : 'Loading');
     }
     const tips = w.tips && s.tips.length ? '<ul class="wx-tips">' + s.tips.map(([k, t, c]) => '<li class="' + (c || k) + '">' + esc(t) + '</li>').join('') + '</ul>' : '';
     const acts = w.actions ? '<ol class="wx-a">' + s.items.slice(0, tips ? 4 : 5).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + i.icon + '</i>' + esc(i.text) + '</li>').join('') + '</ol>' : '';
     const upd = L.at ? new Date(L.at) : null;
-    const src = 'Weather: Open-Meteo.com (CC BY 4.0)' + (L.uv && L.uv.site ? ' · UV: ARPANSA ' + esc(L.uv.site) + ' (indicative only)' : '') + (L.aq && L.aq.site ? ' · Air: NSW ' + esc(L.aq.site) : '') + (upd ? ' · updated ' + fmtTime(upd) : '');
+    const src = 'Weather: Open-Meteo.com (CC BY 4.0)' + (L.uv ? (L.uv.src === 'measured' ? ' · UV: ARPANSA ' + esc(L.uv.site) + ' (measured, indicative only)' : ' · UV: Open-Meteo forecast') : '') + (L.aq ? (L.aq.src === 'measured' ? ' · Air: NSW ' + esc(L.aq.site) + ' (measured)' : ' · Air: CAMS via Open-Meteo (modelled)') : '') + (upd ? ' · updated ' + fmtTime(upd) : '');
     return '<div class="wx"><div class="wx-h"><div><span class="k">' + esc(fill('{city}') || 'Now') + '</span><h2>' + esc(d.short_text || 'Current conditions') + '</h2></div>' +
       '<div class="wx-s" style="--lv:' + LV[s.level] + '">' + s.label + '</div></div>' +
       '<div class="wx-ts n' + tiles.length + '">' + tiles.join('') + '</div>' + tips + acts + '<div class="wx-f">' + src + '</div></div>';

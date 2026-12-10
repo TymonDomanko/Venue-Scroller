@@ -220,22 +220,28 @@
 
   // Editable temperature and UV levels. sev: 0 info, 1 take care, 2 caution, 3 danger.
   // Temperature levels trigger "at or above" (heat) or "at or below" (cold) their value.
+  // Sources: Cancer Council SunSmart (UV 3+: slip, slop, slap, seek, slide; SPF50/50+, reapply every 2 hours),
+  // SafeWork NSW / Comcare (about 200 ml of water every 15–20 minutes when working in heat),
+  // NSW Health / Queensland Health (heat stroke signs; call 000).
   const DEFAULT_SAFETY = {
     tempBasis: 'feels',
     temp: [
-      { dir: 'above', at: 26, name: 'Warm', sev: 0, action: '', tips: 'Drink plenty of water\nStay Zooper Doopered\nRest in the shade' },
-      { dir: 'above', at: 30, name: 'Hot', sev: 1, action: 'Keep water handy and take breaks in the shade.', tips: 'Drink plenty of water\nStay Zooper Doopered\nRest in the shade\nWear light, loose clothes' },
-      { dir: 'above', at: 35, name: 'Very hot', sev: 2, action: 'Drink water every 15–20 minutes, take shade breaks and watch each other for dizziness or cramps.', tips: 'Drink water every 15 minutes\nStay Zooper Doopered\nStay in the shade\nCheck on each other' },
-      { dir: 'above', at: 40, name: 'Extreme heat', sev: 3, action: 'Reschedule heavy work, rest in cool shade often, and call 000 for confusion, collapse or hot dry skin.', tips: 'Stay indoors if you can\nDrink water constantly\nStay Zooper Doopered\nCheck on each other' },
+      { dir: 'above', at: 26, name: 'Warm', sev: 0, action: '', tips: "Drink water regularly\nStay Zooper Doopered\nRest in the shade" },
+      { dir: 'above', at: 30, name: 'Hot', sev: 1, action: "Drink water regularly, even if you're not thirsty, and take breaks in the shade.", tips: "Drink water regularly\nStay Zooper Doopered\nRest in the shade\nWear light, loose clothes" },
+      { dir: 'above', at: 35, name: 'Very hot', sev: 2, action: "Drink a cup of water every 15–20 minutes, take shade breaks and watch each other for dizziness, headache or cramps.", tips: "A cup of water every 15–20 min\nStay Zooper Doopered\nStay in the shade\nCheck on each other" },
+      { dir: 'above', at: 40, name: 'Extreme heat', sev: 3, action: "Reschedule heavy work and rest somewhere cool. Call 000 for confusion, slurred speech, fainting or collapse.", tips: "Stay somewhere cool\nA cup of water every 15–20 min\nStay Zooper Doopered\nCheck on each other" },
       { dir: 'below', at: 8, name: 'Cold', sev: 1, action: 'Dress in layers and take warm breaks.', tips: 'Wear layers\nGrab a warm drink' }
     ],
     uv: [
-      { at: 3, name: 'Moderate', sev: 1, action: 'Sun protection needed: hat, sunscreen and sunnies outdoors.', tips: 'Avoid direct sun\nWear a hat\nApply sunscreen\nPop on sunnies' },
-      { at: 6, name: 'High', sev: 1, action: 'Sunscreen every 2 hours, hat and sunnies, and seek shade.', tips: 'Avoid direct sun\nWear a hat\nApply sunscreen\nPop on sunnies' },
-      { at: 8, name: 'Very high', sev: 2, action: 'SPF50+ sunscreen every 2 hours, broad-brim hat, shirt, sunnies and shade.', tips: 'Avoid direct sun\nWear a broad-brim hat\nSPF50+ sunscreen\nCover up' },
-      { at: 11, name: 'Extreme', sev: 3, action: 'Avoid the sun in the middle of the day. Slip, slop, slap, seek and slide.', tips: 'Stay out of the sun\nWear a broad-brim hat\nSPF50+ sunscreen\nCover up' }
+      { at: 3, name: 'Moderate', sev: 1, action: "Sun protection needed: slip, slop, slap, seek and slide. SPF50+ sunscreen, reapplied every 2 hours.", tips: "Slip on a shirt\nSlop on SPF50+\nSlap on a hat\nSeek shade\nSlide on sunnies" },
+      { at: 6, name: 'High', sev: 1, action: "Slip, slop, slap, seek and slide. Reapply SPF50+ every 2 hours and after sweating.", tips: "Slip on a shirt\nSlop on SPF50+\nSlap on a broad-brim hat\nSeek shade\nSlide on sunnies" },
+      { at: 8, name: 'Very high', sev: 2, action: "Limit time in the sun, keep to shade, and use all five steps with SPF50+ every 2 hours.", tips: "Limit time in the sun\nSlop on SPF50+\nSlap on a broad-brim hat\nSeek shade\nCover up" },
+      { at: 11, name: 'Extreme', sev: 3, action: "Stay out of the sun in the middle of the day if you can. Outdoors, use all five steps with SPF50+ every 2 hours.", tips: "Stay out of the sun\nSlop on SPF50+\nSlap on a broad-brim hat\nSeek shade\nCover up" }
     ]
   };
+  // earlier default wording, upgraded automatically where a venue never changed it
+  const OLD_TEXT = {"Drink plenty of water\nStay Zooper Doopered\nRest in the shade": "Drink water regularly\nStay Zooper Doopered\nRest in the shade", "Keep water handy and take breaks in the shade.": "Drink water regularly, even if you're not thirsty, and take breaks in the shade.", "Drink plenty of water\nStay Zooper Doopered\nRest in the shade\nWear light, loose clothes": "Drink water regularly\nStay Zooper Doopered\nRest in the shade\nWear light, loose clothes", "Drink water every 15–20 minutes, take shade breaks and watch each other for dizziness or cramps.": "Drink a cup of water every 15–20 minutes, take shade breaks and watch each other for dizziness, headache or cramps.", "Drink water every 15 minutes\nStay Zooper Doopered\nStay in the shade\nCheck on each other": "A cup of water every 15–20 min\nStay Zooper Doopered\nStay in the shade\nCheck on each other", "Reschedule heavy work, rest in cool shade often, and call 000 for confusion, collapse or hot dry skin.": "Reschedule heavy work and rest somewhere cool. Call 000 for confusion, slurred speech, fainting or collapse.", "Stay indoors if you can\nDrink water constantly\nStay Zooper Doopered\nCheck on each other": "Stay somewhere cool\nA cup of water every 15–20 min\nStay Zooper Doopered\nCheck on each other", "Sun protection needed: hat, sunscreen and sunnies outdoors.": "Sun protection needed: slip, slop, slap, seek and slide. SPF50+ sunscreen, reapplied every 2 hours.", "Sunscreen every 2 hours, hat and sunnies, and seek shade.": "Slip, slop, slap, seek and slide. Reapply SPF50+ every 2 hours and after sweating.", "SPF50+ sunscreen every 2 hours, broad-brim hat, shirt, sunnies and shade.": "Limit time in the sun, keep to shade, and use all five steps with SPF50+ every 2 hours.", "Take extra care: limit time in the sun, keep to shade, and use all five steps with SPF50+ every 2 hours.": "Limit time in the sun, keep to shade, and use all five steps with SPF50+ every 2 hours.", "Avoid direct sun\nWear a broad-brim hat\nSPF50+ sunscreen\nCover up": "Limit time in the sun\nSlop on SPF50+\nSlap on a broad-brim hat\nSeek shade\nCover up", "Avoid the sun in the middle of the day. Slip, slop, slap, seek and slide.": "Stay out of the sun in the middle of the day if you can. Outdoors, use all five steps with SPF50+ every 2 hours.", "Stay out of the sun\nWear a broad-brim hat\nSPF50+ sunscreen\nCover up": "Stay out of the sun\nSlop on SPF50+\nSlap on a broad-brim hat\nSeek shade\nCover up"};
+  const OLD_UV_TIPS = 'Avoid direct sun\nWear a hat\nApply sunscreen\nPop on sunnies'; // used by two UV levels
   const lc = t => /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
   const lines = t => String(t || '').split('\n').map(v => v.trim()).filter(Boolean);
   // the highest heat level reached, or the coldest cold level reached
@@ -280,10 +286,11 @@
     }
     if (rh != null && temp != null) {
       if (rh >= 70 && temp >= 26) add(1, '💧', 'Humid: sweat cools you less, so slow the pace and rest more often.');
-      if (rh <= 20 && temp >= 30) add(1, '🔥', 'Very dry: higher fire risk, so no sparks or open flames outdoors.');
+      if (rh <= 20 && temp >= 30) add(1, '🔥', 'Hot and very dry: check today\'s fire danger rating before any hot work or open flames outdoors.');
     }
     if (gust >= 75) add(3, '💨', 'Damaging gusts: keep people clear of marquees and temporary structures, and stop all work at height.');
-    else if (gust >= 45) add(2, '💨', 'Strong gusts: stop elevating-work-platform use (many are rated to 45 km/h), lower banners and flags, secure A-frames and umbrellas.');
+    else if (gust >= 45) add(2, '💨', 'Strong gusts: lower elevating work platforms (the outdoor limit is 45 km/h at the platform), take down banners and flags, secure A-frames and umbrellas.');
+    else if (gust >= 35) add(1, '💨', 'Gusty: wind at height is stronger than at ground level, so check the EWP\'s wind rating before going up. Indoor-only EWPs can\'t be used outside.');
     else if (gust >= 30) add(1, '💨', 'Breezy: secure loose signs, umbrellas, bins and banners.');
     if (d.fire_danger && /high|extreme|catastrophic/i.test(d.fire_danger)) {
       const fd = d.fire_danger;
@@ -291,14 +298,14 @@
     }
     if (d.rain && d.rain.chance >= 60) add(1, '☔', 'Rain likely (' + d.rain.chance + '%): wet-floor signs at entries and watch for slip hazards.');
     const aq = L.aq;
-    if (aq && aq.rank >= 4) add(3, '😷', 'Air quality ' + aq.cat.toLowerCase() + ': move activities indoors, close doors and windows; P2 masks for essential outdoor work.');
-    else if (aq && aq.rank === 3) add(2, '😷', 'Air quality very poor: everyone should cut back outdoor exertion; sensitive people stay indoors.');
-    else if (aq && aq.rank === 2) add(1, '😷', 'Air quality poor: people with asthma, heart or lung conditions should limit strenuous outdoor activity.');
+    if (aq && aq.rank >= 4) add(3, '😷', 'Air quality ' + aq.cat.toLowerCase() + ': everyone should stay indoors with windows and doors closed. Essential outdoor work needs a properly fitted P2 mask.');
+    else if (aq && aq.rank === 3) add(2, '😷', 'Air quality very poor: everyone should cut back outdoor activity. People with heart or lung conditions, over 65s, children and pregnant women should stay indoors.');
+    else if (aq && aq.rank === 2) add(1, '😷', 'Air quality poor: people with heart or lung conditions (including asthma), over 65s, children and pregnant women should reduce outdoor activity.');
 
     a.sort((x, y) => y.lv - x.lv);
     const level = a.reduce((m, x) => Math.max(m, x.lv), 0);
     if (!a.length) add(0, '✓', 'Conditions are comfortable. No special precautions right now.');
-    return { level, label: ['All good', 'Take care', 'Caution', 'Danger'][level], items: a, tips: [...new Map(tips.map(t => [t[1].toLowerCase(), t])).values()], temp: tl, uv: ul };
+    return { level, label: ['All good', 'Take care', 'Caution', 'Danger'][level], items: a, tips: (() => { const u = [...new Map(tips.map(t => [t[1].toLowerCase(), t])).values()], h = u.filter(t => t[0] !== 'sun'), sn = u.filter(t => t[0] === 'sun'), out = []; for (let i = 0; i < Math.max(h.length, sn.length); i++) { if (h[i]) out.push(h[i]); if (sn[i]) out.push(sn[i]); } return out; })(), temp: tl, uv: ul };
   }
 
 
@@ -389,8 +396,9 @@
       const a = L.aq, lvl = a && a.cat ? [0, 0, 1, 2, 3, 3][a.rank] : null;
       card('Air quality', aqBar(a && a.cat ? Math.min(4, a.rank) : null), a && a.cat ? esc(a.cat) : '–', a && a.cat ? 'Main: ' + esc(a.by === 'OZONE' ? 'Ozone' : a.by || '–') + (a.src === 'modelled' ? ' · modelled' : '') : 'Unavailable', lvl || null);
     }
-    const tips = w.tips && s.tips.length ? '<ul class="wv-tips">' + s.tips.slice(0, 6).map(([k, t, c]) => '<li class="' + (c || k) + '">' + glyph((c || k) === 'cold' ? 'cold' : k === 'sun' ? 'sun' : 'drop') + esc(t) + '</li>').join('') + '</ul>' : '';
-    const acts = w.actions ? '<ol class="wv-a">' + s.items.slice(0, tips ? 3 : 4).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + glyph(AI[i.icon]) + '</i><span>' + esc(i.text) + '</span></li>').join('') + '</ol>' : '';
+    const tips = w.tips && s.tips.length ? '<ul class="wv-tips">' + s.tips.slice(0, 8).map(([k, t, c]) => '<li class="' + (c || k) + '">' + glyph((c || k) === 'cold' ? 'cold' : k === 'sun' ? 'sun' : 'drop') + esc(t) + '</li>').join('') + '</ul>' : '';
+    const nb = t => esc(t).replace(/(\d) (km\/h|m\/s|mm|ml|°|%|minutes|min|hours)/g, '$1\u00a0$2').replace(/A-frames/g, 'A\u2011frames');
+    const acts = w.actions ? '<ol class="wv-a">' + s.items.slice(0, tips ? 3 : 4).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + glyph(AI[i.icon]) + '</i><span>' + nb(i.text) + '</span></li>').join('') + '</ol>' : '';
     const upd = L.at ? new Date(L.at) : null;
     const src = 'Weather: Open-Meteo.com (CC BY 4.0)' + (L.uv ? (L.uv.src === 'measured' ? ' · UV: ARPANSA ' + esc(L.uv.site) + ' (measured, indicative only)' : ' · UV: Open-Meteo forecast') : '') + (L.aq ? (L.aq.src === 'measured' ? ' · Air: NSW ' + esc(L.aq.site) + ' (measured)' : ' · Air: CAMS via Open-Meteo (modelled)') : '') + (upd ? ' · updated ' + ctx.fmtTime(upd) : '');
     const place = ctx.venue.city || (ctx.venue.place || '').split(',')[0] || '';
@@ -495,6 +503,11 @@
       st.safety = Object.assign(sd, st.safety);
       if (!Array.isArray(st.safety.temp)) st.safety.temp = sd.temp;
       if (!Array.isArray(st.safety.uv)) st.safety.uv = sd.uv;
+      for (const l of st.safety.temp.concat(st.safety.uv)) {
+        if (OLD_TEXT[l.action]) l.action = OLD_TEXT[l.action];
+        if (OLD_TEXT[l.tips]) l.tips = OLD_TEXT[l.tips];
+        if (l.tips === OLD_UV_TIPS) { const d = DEFAULT_SAFETY.uv.find(x => x.at === +l.at); if (d) l.tips = d.tips; }
+      }
       c.pages.forEach(p => p.widgets.forEach(x => { delete x.heatTips; delete x.uvTips; if (x.type === 'weather') { delete x.look; delete x.tTemp; } }));
     },
     widgets: {

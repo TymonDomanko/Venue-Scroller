@@ -84,11 +84,12 @@ VenueScroller.addon({
         render: (w, ctx) => ctx.asset(w.src) ? '<img src="' + ctx.esc(ctx.asset(w.src)) + '" alt="" style="object-fit:' + ctx.esc(w.fit) + ';border-radius:calc(var(--k) * ' + (+w.radius || 0) + 'px)">' : '<div class="ph">Add an image</div>'
       },
       countdown: {
-        label: 'Countdown', defaults: { w: 24, h: 5, mode: 'daily', time: '23:00', when: '', size: 140, done: 'Now!', takeover: 0, holdAfter: 1, align: 'left', color: '' },
+        label: 'Countdown', defaults: { w: 24, h: 5, mode: 'daily', time: '23:00', when: '', size: 140, done: 'Now!', takeover: 0, takeStyle: 'Full screen', holdAfter: 1, align: 'left', color: '' },
         fields: [['font', 'Font', 'sel', cfg => ['Page font'].concat((cfg && cfg.settings && cfg.settings.fonts) || [])], ['mode', 'Count to', 'sel', ['daily', 'date']], ['time', 'Time each day', 'time'], ['when', 'Date & time', 'datetime'], ['done', 'Text when reached', 'text'],
-          ['takeover', 'Take over the screen this many minutes before zero (0 = off)', 'num'], ['holdAfter', 'Then keep it on screen this many minutes after zero', 'num'], ['size', 'Size (px)', 'num'], ['align', 'Align', 'sel', ALIGN], ['color', 'Colour', 'color']],
+          ['takeover', 'Take over the screen this many minutes before zero (0 = off)', 'num'], ['takeStyle', 'During the take-over show it as', 'sel', ['Full screen', 'Picture-in-picture', 'Ticker']], ['holdAfter', 'Then keep it on screen this many minutes after zero', 'num'], ['size', 'Size (px)', 'num'], ['align', 'Align', 'sel', ALIGN], ['color', 'Colour', 'color']],
         render: (w, ctx, p) => '<div class="wt" ' + fs(w.size) + 'font-weight:800;' + al(w) + 'color:' + col(w, p) + ';font-variant-numeric:tabular-nums">' + ctx.esc(cdText(w, ctx)) + '</div>',
         tick: (el, w, ctx) => setText(el, cdText(w, ctx)),
+        brief: (w, ctx) => cdText(w, ctx), // one line of text for the ticker style
         // hold this page on screen from `takeover` minutes before zero until `holdAfter` minutes after
         takeover: w => { if (!(+w.takeover > 0)) return false; const t = cdTarget(w); if (!t) return false; const m = (t - Date.now()) / 60000; return m <= +w.takeover && m >= -(+w.holdAfter || 0); }
       },

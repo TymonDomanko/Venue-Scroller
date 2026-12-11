@@ -58,6 +58,8 @@ On tall (portrait) screens it stacks into one column, and text grows to fill the
 
 A countdown can **take over the screen**: set *Take over the screen this many minutes before zero*. From then until *this many minutes after zero*, the screen shows that page and holds it there, then carries on with the loop. It respects the page's schedule and *Show this page*.
 
+Both the Countdown and the CW last entry countdown also have *During the take-over show it as*: **Full screen** (the default, described above), **Picture-in-picture** (the pages keep cycling and the countdown sits in a box in the bottom-right corner) or **Ticker** (a scrolling strip along the bottom edge).
+
 ## Rain radar
 
 The **Rain radar** widget and page show the last ~2 hours of rain radar as a loop over an OpenStreetMap base map, centred on the venue with a marker.

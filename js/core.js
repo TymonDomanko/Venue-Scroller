@@ -285,14 +285,24 @@
 
   // ---------------- take-overs ----------------
   // a widget can ask for its page to stay on screen (e.g. a countdown close to zero): def.takeover(w, ctx) -> true
-  function takeover(cfg) {
-    const c = ctx();
+  // How a take-over shows: 'Full screen' (default) holds the page; 'Picture-in-picture' and 'Ticker' keep the loop running
+  // and overlay just that widget. Widgets choose with a `takeStyle` field.
+  const TAKE_STYLES = ['Full screen', 'Picture-in-picture', 'Ticker'];
+  const takeMode = w => w.takeStyle === TAKE_STYLES[1] ? 'pip' : w.takeStyle === TAKE_STYLES[2] ? 'ticker' : 'full';
+  function takeScan(cfg, want) {
+    const c = ctx(), out = [];
     for (const p of (cfg || S).pages) {
       if (!p.enabled || !pageActive(p, cfg)) continue;
-      for (const w of p.widgets || []) { const d = widgets[w.type]; if (d && d.takeover) { try { if (d.takeover(w, c)) return p; } catch (e) {} } }
+      for (const w of p.widgets || []) {
+        const d = widgets[w.type], m = takeMode(w);
+        if (d && d.takeover && (want === 'full' ? m === 'full' : m !== 'full')) { try { if (d.takeover(w, c)) { out.push({ page: p, w, mode: m }); if (want === 'full') return out; } } catch (e) {} }
+      }
     }
-    return null;
+    return out;
   }
+  function takeover(cfg) { const r = takeScan(cfg, 'full'); return r.length ? r[0].page : null; }
+  // widgets whose take-over is active but should only overlay the loop: [{page, w, mode: 'pip'|'ticker'}]
+  function overlays(cfg) { return takeScan(cfg, 'overlay'); }
 
   // ---------------- rendering ----------------
   const pct = (v, n) => +(v / n * 100).toFixed(4) + '%';
@@ -350,6 +360,6 @@
     get config() { return S; }, set config(v) { S = v; },
     boot, normalise, sample, page, widget, store, chan,
     usedAssets, packBackup, unpackBackup, addBackup, downloadBackup,
-    ctx, posCSS, draw, fit, tick, refreshData, pageActive, weatherOk, WX_RULES, scheduleText, takeover, loadFonts, BUILTIN_FONTS
+    ctx, posCSS, draw, fit, tick, refreshData, pageActive, weatherOk, WX_RULES, scheduleText, takeover, overlays, TAKE_STYLES, loadFonts, BUILTIN_FONTS
   };
 })();

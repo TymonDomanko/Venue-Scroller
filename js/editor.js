@@ -94,7 +94,7 @@
           '<div class="h"><h3>' + esc(def ? def.label : w.type) + '</h3></div>' +
           (def ? '<p class="hint">From add-on: ' + esc((VS.addons[def.addon] || {}).name || def.addon) + '</p>' : '<p class="hint">The add-on for this widget isn\'t loaded. Add it under Add-ons, or delete the widget.</p>') +
           '<div class="pos">' + ['x', 'y', 'w', 'h'].map(k => '<label>' + k.toUpperCase() + '<input type="number" data-k="' + k + '" value="' + w[k] + '"></label>').join('') + '</div>' +
-          (def ? def.fields : []).map(f => field(w, f, f[2] === 'color' ? (f[0] === 'color' ? p.ink : '#000000') : '')).join('') +
+          (def ? def.fields.filter(f => !f[4] || f[4](w)) : []).map(f => field(w, f, f[2] === 'color' ? (f[0] === 'color' ? p.ink : '#000000') : '')).join('') +
           '<div class="row2"><button data-act="fwd">Bring forward</button><button data-act="back">Send back</button></div>' +
           '<div class="row2"><button data-act="wdup">Duplicate</button><button data-act="wdel" class="danger">Delete widget</button></div>';
         el.dataset.mode = 'w';
@@ -170,6 +170,8 @@
       if (o.type) clampW(o);
       if (k === 'mult') $('#multOut').textContent = '×' + v + ' = ' + Math.round(S.settings.base * v * 10) / 10 + ' s';
       changed(false);
+      // a field with a fifth item (w => boolean) only shows for some choices: redraw the panel when a select or tick box changes
+      if (o.type && (e.target.tagName === 'SELECT' || e.target.type === 'checkbox')) { const d = TYPES[o.type]; if (d && d.fields.some(f => f[4])) renderInsp(); }
     });
     $('#insp').addEventListener('change', async e => {
       if (!e.target.dataset.img) return;

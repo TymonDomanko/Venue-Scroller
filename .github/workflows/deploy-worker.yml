@@ -78,13 +78,15 @@ jobs:
           if [ -z "$URL" ]; then URL=$(printf '%s' "$OUT" | grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' | head -1); fi
           echo "Worker address: ${URL:-unknown}"
           if [ -z "$URL" ]; then echo "::warning::Couldn't read the worker address. Put it in js/config.js yourself."; exit 0; fi
+          # work on the latest main (a re-run checks out the older commit it started from)
+          git fetch -q origin main && git checkout -q -B main origin/main
           if grep -q "sharedProxy: ''" js/config.js; then
             sed -i "s#sharedProxy: ''#sharedProxy: '${URL}'#" js/config.js
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add js/config.js
             git commit -m "Use the deployed data worker (${URL})"
-            git push
+            git push origin main || { git pull -q --rebase origin main && git push origin main; }
           else
             echo "js/config.js already has a worker address; left unchanged."
           fi

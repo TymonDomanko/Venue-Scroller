@@ -61,7 +61,8 @@ The **Train departures** widget and page show the next trains from a station, li
 
 - **Station**: a name (e.g. `Redfern`) or a Transport for NSW stop ID. The name is looked up once with TfNSW's stop finder
 - **Only these lines** (e.g. `T4, T8`) and **only these platforms**, for one direction or one side of a station
-- **Show the following train**: one row per line and destination, with the next one after it ("then 14 min")
+- **Rows**: *Exact route* (default, one row per route), *Line and direction* (one row per line each way, e.g. the next T8 towards Macarthur whichever way it runs), or *Every train* (a plain time-ordered list)
+- **Show the following train**: "then 14 min" is always the next train on the **exact same route**: same line, same stopping pattern, same direction and destination (from TfNSW's route ID)
 - **Travel time to the station**: set the minutes, or tick *estimate the walk* to work it out from the venue's location (street distance at walking pace). Each train then shows **Leave now** or **Leave in X min**, and trains you can't get to in time are hidden (untick *Hide trains you can't get to* to show them greyed out as "Too late to catch")
 - **Include Sydney Metro**, number of rows (1–12), refresh interval (minimum 45 seconds)
 

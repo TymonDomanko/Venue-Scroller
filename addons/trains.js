@@ -52,7 +52,11 @@
       c.data = (j.stopEvents || []).map(e => {
         const t = e.transportation || {}, loc = e.location || {};
         const plat = (/Platform\s*(\w+)/i.exec(loc.disassembledName || loc.name || '') || [])[1] || (loc.properties && loc.properties.platformName) || '';
+        const rid = t.id || '', dest = ((t.destination && t.destination.name) || '').replace(/ Station$/, '');
         return {
+          // exact route = TfNSW route variant (line, pattern, direction) + destination
+          route: (rid || t.number || '') + '|' + ((t.destination && t.destination.id) || dest),
+          dir: rid.split(':')[3] || '',
           line: t.disassembledName || (t.number || '').split(' ')[0] || '',
           lineName: t.number || '',
           dest: ((t.destination && t.destination.name) || '').replace(/ Station$/, ''),
@@ -96,14 +100,20 @@
     // trains you can't get to in time
     const catchable = d => !need || mins(d) >= need;
     if (need && w.hideMissed !== false) up = up.filter(catchable);
-    // one row per line + destination, with the train after it on the same line and destination
+    // the following train is always the next one on the exact same route
+    const nextOn = d => w.following === false ? null : up.find(x => x !== d && x.route === d.route && at(x) > at(d)) || null;
+    // rows: every train, one per line and direction, or one per exact route
+    const mode = w.group || 'Exact route';
     let shown = up;
-    if (w.following !== false) {
-      const seen = new Map();
-      for (const d of up) { const k = d.line + '|' + d.dest; if (!seen.has(k)) seen.set(k, { d, next: null }); else if (!seen.get(k).next) seen.get(k).next = d; }
-      shown = [...seen.values()].map(g => Object.assign({}, g.d, { next: g.next }));
+    if (mode !== 'Every train') {
+      const keyOf = d => mode === 'Line and direction' ? d.line + '|' + (d.dir || d.dest) : d.route;
+      const seen = new Set();
+      shown = up.filter(d => { const k = keyOf(d); if (seen.has(k)) return false; seen.add(k); return true; });
     }
+    shown = shown.map(d => Object.assign({}, d, { next: nextOn(d) }));
     shown = shown.slice(0, Math.max(1, Math.min(12, +w.rows || 6)));
+    // with every train listed, don't repeat a following train that already has its own row
+    if (mode === 'Every train') shown.forEach(d => { if (d.next && shown.some(x => x.planned === d.next.planned && x.route === d.next.route)) d.next = null; });
     if (!shown.length) return '<div class="tr-none">' + (need ? 'No trains you can make in the next while.' : 'No trains in the next while.') + '</div>';
     return shown.map((d, i) => {
       const m = mins(d), lt = late(d), ok = catchable(d);
@@ -146,12 +156,13 @@
     widgets: {
       trains: {
         label: 'Train departures',
-        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', rows: 6, following: true, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, refresh: 60, size: 34 },
+        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', rows: 6, group: 'Exact route', following: true, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, refresh: 60, size: 34 },
         fields: [
           ['station', 'Station (name or stop ID)', 'text'],
           ['title', 'Heading', 'text'],
           ['rows', 'Number of rows (1–12)', 'num'],
-          ['following', 'Show the following train on the same line', 'chk'],
+          ['group', 'Rows', 'sel', ['Exact route', 'Line and direction', 'Every train']],
+          ['following', 'Show the following train on the exact same route', 'chk'],
           ['travel', 'Travel time to the station (minutes, 0 = off)', 'num'],
           ['autoWalk', 'Or estimate the walk from the venue location', 'chk'],
           ['hideMissed', 'Hide trains you can’t get to in time', 'chk'],

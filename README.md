@@ -98,7 +98,7 @@ Pages can also be hidden by the weather: page settings → *Weather rules* → *
 
 One small Cloudflare Worker (`proxy/worker.js`) serves data that browsers can't fetch directly: every venue's **measured** UV and air quality, train departures, the optional BoM radar, and the Carriageworks What's On feed. It's optional: without it, UV and air quality come from Open-Meteo's models. Weather and the default RainViewer radar never use it.
 
-- **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. `/status` shows today's count.
+- It only serves these routes, and any other address gets a 404: ARPANSA UV (`/uv`), the NSW air-quality API (`/aq/…`), two Transport for NSW endpoints (`/tfnsw/departure_mon` and `/tfnsw/stop_finder`, with the key added), BoM radar (`/bom/radar/…`, only when `BOM_RADAR_KEY` is set and requests carry it), Carriageworks What's On as JSON (`/cw/events`, read from carriageworks.com.au and cached for 30 minutes), and `/status`.
 - **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. Only requests that go on to the source count; answers served from the worker's own cache are free, so the real number of screens it can serve is higher than the figures below. `/status` shows today's count. `/status` shows today's count.
 - `ALLOWED_ORIGINS` stops other websites using it. Responses are cached for 5 minutes, and an optional rate limit allows 60 requests a minute per screen.
 

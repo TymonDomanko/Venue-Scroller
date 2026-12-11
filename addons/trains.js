@@ -90,63 +90,144 @@
   // ---- drawing ----
   const mins = d => Math.round((Date.parse(d.est || d.planned) - Date.now()) / 60000);
   const late = d => d.est ? Math.round((Date.parse(d.est) - Date.parse(d.planned)) / 60000) : 0;
-  function rows(w, ctx, list) {
-    const esc = ctx.esc, tt = travel(w, ctx), need = tt ? tt.min : 0;
+  const at = d => Date.parse(d.est || d.planned);
+
+  // pick and order the rows; every row gets the next train on its exact route as "then"
+  function pickRows(w, ctx, list) {
+    const tt = travel(w, ctx), need = tt ? tt.min : 0;
     const lines = String(w.lines || '').toUpperCase().split(/[\s,]+/).filter(Boolean);
     const plats = String(w.platforms || '').split(/[\s,]+/).filter(Boolean);
-    const at = d => Date.parse(d.est || d.planned);
     let up = list.filter(d => mins(d) >= 0 && (!lines.length || lines.includes(d.line.toUpperCase())) && (!plats.length || plats.includes(String(d.plat))))
       .sort((a, b) => at(a) - at(b));
-    // trains you can't get to in time
     const catchable = d => !need || mins(d) >= need;
     if (need && w.hideMissed !== false) up = up.filter(catchable);
-    // the following train is always the next one on the exact same route
-    const nextOn = d => w.following === false ? null : up.find(x => x !== d && x.route === d.route && at(x) > at(d)) || null;
-    // rows: every train, one per line and direction, or one per exact route
-    const mode = w.group || 'Exact route';
-    let shown = up;
-    if (mode !== 'Every train') {
+    const follow = w.following !== false;
+    const mode = w.group || 'Every train';
+    let rows = [];
+    if (mode === 'Every train') {
+      // every train appears once: as its own row, or as the "then" of the train before it on the same route
+      const used = new Set();
+      for (const d of up) {
+        if (used.has(d)) continue;
+        used.add(d);
+        const n = follow ? up.find(x => !used.has(x) && x.route === d.route && at(x) > at(d)) : null;
+        if (n) used.add(n);
+        rows.push(Object.assign({}, d, { next: n || null }));
+      }
+    } else {
       const keyOf = d => mode === 'Line and direction' ? d.line + '|' + (d.dir || d.dest) : d.route;
       const seen = new Set();
-      shown = up.filter(d => { const k = keyOf(d); if (seen.has(k)) return false; seen.add(k); return true; });
+      rows = up.filter(d => { const k = keyOf(d); if (seen.has(k)) return false; seen.add(k); return true; })
+        .map(d => Object.assign({}, d, { next: follow ? up.find(x => x !== d && x.route === d.route && at(x) > at(d)) || null : null }));
     }
-    shown = shown.map(d => Object.assign({}, d, { next: nextOn(d) }));
-    shown = shown.slice(0, Math.max(1, Math.min(12, +w.rows || 6)));
-    // with every train listed, don't repeat a following train that already has its own row
-    if (mode === 'Every train') shown.forEach(d => { if (d.next && shown.some(x => x.planned === d.next.planned && x.route === d.next.route)) d.next = null; });
-    if (!shown.length) return '<div class="tr-none">' + (need ? 'No trains you can make in the next while.' : 'No trains in the next while.') + '</div>';
-    return shown.map((d, i) => {
-      const m = mins(d), lt = late(d), ok = catchable(d);
-      const when = d.cancelled ? '<b class="tr-can">Cancelled</b>' : m <= 0 ? '<b>Now</b>' : '<b>' + m + '<small> min</small></b>';
-      const then = d.next ? '<span class="tr-then">then ' + (mins(d.next) <= 0 ? 'now' : mins(d.next) + ' min') + '</span>' : '';
-      const leave = need && !d.cancelled ? (ok ? (m - need <= 0 ? '<em class="tr-go">Leave now</em>' : '<em class="tr-lv">Leave in ' + (m - need) + ' min</em>') : '<em class="tr-miss">Too late to catch</em>') : '';
-      return '<li class="' + (i === 0 ? 'tr-first' : '') + (d.cancelled ? ' tr-x' : '') + (ok ? '' : ' tr-x') + '">' +
-        '<span class="tr-line" style="background:' + lineColour(d.line) + '">' + esc(d.line) + '</span>' +
-        '<span class="tr-dest"><b>' + esc(d.dest) + '</b><small>' + (leave ? leave + ' · ' : '') + esc(ctx.fmtTime(new Date(d.planned))) +
-          (lt >= 1 ? ' · <em>' + lt + ' min late</em>' : '') + (d.live ? '' : ' · timetabled') + (i === 0 && d.lineName && !leave ? ' · ' + esc(d.lineName.replace(/^\S+\s*/, '')) : '') + '</small></span>' +
-        '<span class="tr-plat">' + (d.plat ? '<small>Platform</small><b>' + esc(d.plat) + '</b>' : '') + '</span>' +
-        '<span class="tr-when">' + when + then + '</span></li>';
-    }).join('');
+    return { rows: rows.slice(0, 30), need, catchable };
   }
-  function boardHTML(w, ctx, body, name, note) {
-    const esc = ctx.esc;
-    const tt = travel(w, ctx);
+  const whenHTML = d => d.cancelled ? '<b class="tr-can">Cancelled</b>' : mins(d) <= 0 ? '<b>Now</b>' : '<b>' + mins(d) + '<small> min</small></b>';
+  const thenHTML = d => d.next ? '<span class="tr-then">then ' + (mins(d.next) <= 0 ? 'now' : mins(d.next) + ' min') + '</span>' : '';
+  const leaveHTML = (d, need, ok) => !need || d.cancelled ? '' : ok ? (mins(d) - need <= 0 ? '<em class="tr-go">Leave now</em> · ' : '<em class="tr-lv">Leave in ' + (mins(d) - need) + ' min</em> · ') : '<em class="tr-miss">Too late to catch</em> · ';
+  function rowHTML(d, i, ctx, need, ok, first) {
+    const esc = ctx.esc, lt = late(d);
+    return '<li class="' + (first ? 'tr-first' : '') + (d.cancelled || !ok ? ' tr-x' : '') + '" data-i="' + i + '">' +
+      '<span class="tr-line" style="background:' + lineColour(d.line) + '">' + esc(d.line) + '</span>' +
+      '<span class="tr-dest"><b>' + esc(d.dest) + '</b><small><span class="tr-lvx">' + leaveHTML(d, need, ok) + '</span>' + esc(ctx.fmtTime(new Date(d.planned))) +
+        (lt >= 1 ? ' · <em>' + lt + ' min late</em>' : '') + (d.live ? '' : ' · timetabled') + (first && d.lineName && !need ? ' · ' + esc(d.lineName.replace(/^\S+\s*/, '')) : '') + '</small></span>' +
+      '<span class="tr-plat">' + (d.plat ? '<small>Platform</small><b>' + esc(d.plat) + '</b>' : '') + '</span>' +
+      '<span class="tr-when">' + whenHTML(d) + thenHTML(d) + '</span></li>';
+  }
+  function boardHTML(w, ctx, pin, rest, name, note) {
+    const esc = ctx.esc, tt = travel(w, ctx);
     const tnote = tt ? '<span class="tr-walk">' + (tt.how === 'walk' ? 'About ' + tt.min + ' min walk to the station' : tt.min + ' min to the station') + '</span>' : '';
     return '<div class="tr-head"><span class="tr-t">' + glyph + '</span><div><span class="tr-k">' + esc(w.title || 'Trains from') + '</span><b>' + esc(name || w.station || 'Station') + '</b>' + tnote + '</div>' +
       '<span class="tr-clock" data-clock>' + esc(ctx.fmtTime(new Date())) + '</span></div>' +
-      '<ol class="tr-list">' + body + '</ol>' +
+      '<div class="tr-view"><ol class="tr-list tr-scroll">' + pin + rest + '</ol></div>' +
       '<div class="tr-f">' + (note ? esc(note) + ' · ' : '') + 'Data: Transport for NSW (CC BY 4.0)</div>';
   }
   const glyph = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="15" rx="3" fill="currentColor"/><rect x="7.5" y="5" width="9" height="5" rx="1" fill="#0b1a33"/><circle cx="8.5" cy="13.5" r="1.3" fill="#0b1a33"/><circle cx="15.5" cy="13.5" r="1.3" fill="#0b1a33"/><path d="M8 17l-3 5M16 17l3 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const message = (w, ctx, text, name) => boardHTML(w, ctx, '', '<li class="tr-none">' + ctx.esc(text) + '</li>', name);
+
+  // size the text so "Rows on screen" rows fit the box
+  function sizeBoard(el, w) {
+    const stage = el.closest('.stage');
+    const k = stage ? parseFloat(getComputedStyle(stage).getPropertyValue('--k')) || 1 : 1;
+    const base = (+w.size || 34) * k;
+    el.style.fontSize = base + 'px';
+    const view = el.querySelector('.tr-view'), list = el.querySelector('.tr-scroll');
+    const items = list ? [...list.children].filter(li => !li.dataset.clone) : [];
+    const want = Math.max(1, Math.min(items.length, +w.rows || 7));
+    if (!view || !items.length) return;
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    const rowH = (items[1] || items[0]).offsetHeight + gap;
+    const extra = items[1] ? items[0].offsetHeight - items[1].offsetHeight : 0;
+    const needView = want * rowH - gap + extra;
+    let f = Math.max(0.5, Math.min(2.4, (view.clientHeight + 1) / needView));
+    el.style.fontSize = base * f + 'px';
+    // keep the heading on one line
+    const head = el.querySelector('.tr-head');
+    while (f > 0.5 && head && head.scrollWidth > head.clientWidth + 1) { f -= 0.05; el.style.fontSize = base * f + 'px'; }
+  }
+
+  // scroll the list up one row at a time and loop, like a station indicator board
+  function startScroll(el, w) {
+    clearInterval(el._scroll); el._scroll = null;
+    const view = el.querySelector('.tr-view'), list = el.querySelector('.tr-scroll');
+    if (!view || !list) return;
+    list.style.transition = 'none'; list.style.transform = '';
+    [...list.querySelectorAll('[data-clone]')].forEach(n => n.remove());
+    const items = [...list.children];
+    if (w.scroll === false || list.scrollHeight <= view.clientHeight + 1 || items.length < 2) return;
+    // step one row at a time until the last train is in view, then slide through a gap and start again
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    const gapLi = document.createElement('li'); gapLi.className = 'tr-gap'; gapLi.dataset.clone = '1';
+    gapLi.style.height = Math.round((items[1] || items[0]).offsetHeight) + 'px';
+    list.appendChild(gapLi);
+    items.forEach(li => { const c = li.cloneNode(true); c.dataset.clone = '1'; list.appendChild(c); });
+    const end = items[items.length - 1].offsetTop + items[items.length - 1].offsetHeight;
+    // stop on a row edge, at the first row that lets the last train be fully in view
+    const maxOff = (items.map(li => li.offsetTop).find(t => end - t <= view.clientHeight + 1)) || 0;
+    const stops = items.map(li => li.offsetTop).filter(t => t > 0 && t < maxOff - 2);
+    stops.push(maxOff);
+    const restart = list.children[items.length + 1].offsetTop; // first repeated row
+    let idx = -1;
+    const step = () => {
+      if (!el.isConnected) { clearInterval(el._scroll); return; }
+      idx++;
+      if (idx < stops.length) {
+        list.style.transition = 'transform .7s ease';
+        list.style.transform = 'translateY(' + -stops[idx] + 'px)';
+      } else {
+        list.style.transition = 'transform 1.6s ease-in-out';
+        list.style.transform = 'translateY(' + -restart + 'px)';
+        setTimeout(() => { list.style.transition = 'none'; list.style.transform = ''; idx = -1; }, 1650);
+      }
+    };
+    el._scroll = setInterval(step, Math.max(1.5, +w.speed || 3) * 1000);
+  }
 
   function paint(el, w, ctx) {
     const key = el.dataset.key, c = key && cache[key];
     if (!c) return;
     const name = (ids[String(w.station || '').trim()] || {}).name;
-    if (c.err && !c.data) { el.innerHTML = boardHTML(w, ctx, '<div class="tr-none">' + ctx.esc(c.err) + '</div>', name); return; }
+    if (c.err && !c.data) { el.innerHTML = message(w, ctx, c.err, name); return; }
     if (!c.data) return;
+    const { rows, need, catchable } = pickRows(w, ctx, c.data);
+    el._rows = rows; el._need = need; el._ok = catchable;
     const age = c.at ? Math.round((Date.now() - c.at) / 60000) : 0;
-    el.innerHTML = boardHTML(w, ctx, rows(w, ctx, c.data), name, c.err ? 'Couldn’t refresh, showing times from ' + age + ' min ago' : '');
+    const note = c.err ? 'Couldn’t refresh, showing times from ' + age + ' min ago' : '';
+    if (!rows.length) { el.innerHTML = message(w, ctx, need ? 'No trains you can make in the next while.' : 'No trains in the next while.', name); return; }
+    el.innerHTML = boardHTML(w, ctx, '', rows.map((d, i) => rowHTML(d, i, ctx, need, catchable(d), i === 0)).join(''), name, note);
+    sizeBoard(el, w);
+    startScroll(el, w);
+  }
+  // update countdowns in place without disturbing the scroll; repaint when a train has left
+  function updateTimes(el, w, ctx) {
+    const rows = el._rows; if (!rows) return false;
+    if (rows.some(d => mins(d) < 0)) return true;
+    el.querySelectorAll('li[data-i]').forEach(li => {
+      const d = rows[+li.dataset.i]; if (!d) return;
+      const wh = li.querySelector('.tr-when'); if (wh) { const h = whenHTML(d) + thenHTML(d); if (wh.innerHTML !== h) wh.innerHTML = h; }
+      const lv = li.querySelector('.tr-lvx'); if (lv) { const h = leaveHTML(d, el._need, el._ok(d)); if (lv.innerHTML !== h) lv.innerHTML = h; }
+    });
+    return false;
   }
 
   VS.addon({
@@ -156,13 +237,15 @@
     widgets: {
       trains: {
         label: 'Train departures',
-        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', rows: 6, group: 'Exact route', following: true, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, refresh: 60, size: 34 },
+        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', group: 'Every train', following: true, rows: 7, scroll: true, speed: 3, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, refresh: 60, size: 34 },
         fields: [
           ['station', 'Station (name or stop ID)', 'text'],
           ['title', 'Heading', 'text'],
-          ['rows', 'Number of rows (1–12)', 'num'],
-          ['group', 'Rows', 'sel', ['Exact route', 'Line and direction', 'Every train']],
-          ['following', 'Show the following train on the exact same route', 'chk'],
+          ['group', 'Rows', 'sel', ['Every train', 'Exact route', 'Line and direction']],
+          ['following', 'Show the following train on the exact same route as “then”', 'chk'],
+          ['rows', 'Rows on screen at once', 'num'],
+          ['scroll', 'Scroll through the rest in a loop', 'chk'],
+          ['speed', 'Seconds per row when scrolling', 'num'],
           ['travel', 'Travel time to the station (minutes, 0 = off)', 'num'],
           ['autoWalk', 'Or estimate the walk from the venue location', 'chk'],
           ['hideMissed', 'Hide trains you can’t get to in time', 'chk'],
@@ -172,22 +255,23 @@
           ['refresh', 'Refresh every (seconds, min 45)', 'num'],
           ['size', 'Text size (px)', 'num']
         ],
-        render: (w, ctx) => '<div class="tr" data-fs="' + (+w.size || 34) + '" data-grow="2.4" style="font-size:calc(var(--k) * ' + (+w.size || 34) + 'px)">' + boardHTML(w, ctx, '<div class="tr-none">Loading departures…</div>', '') + '</div>',
+        render: (w, ctx) => '<div class="tr" style="font-size:calc(var(--k) * ' + (+w.size || 34) + 'px)">' + message(w, ctx, 'Loading departures…', '') + '</div>',
         async mount(el, w, ctx) {
           const draw = async () => {
             try { const { key } = await load(ctx, w); el.dataset.key = key; }
-            catch (e) { el.innerHTML = boardHTML(w, ctx, '<div class="tr-none">' + ctx.esc(e.message || e) + '</div>', ''); return; }
+            catch (e) { el.innerHTML = message(w, ctx, e.message || String(e), ''); return; }
             paint(el, w, ctx);
-            const stage = el.closest('.stage'); if (stage && stage.parentElement) VS.fit(stage.parentElement, stage);
           };
           await draw();
           // keep fetching only while this board is on screen
-          const t = setInterval(() => { if (!el.isConnected) { clearInterval(t); return; } draw(); }, Math.max(45, +w.refresh || 60) * 1000);
+          const t = setInterval(() => { if (!el.isConnected) { clearInterval(t); clearInterval(el._scroll); return; } draw(); }, Math.max(45, +w.refresh || 60) * 1000);
+          // re-fit if the screen is resized
+          if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!el.isConnected) { ro.disconnect(); return; } if (el._rows) { sizeBoard(el, w); startScroll(el, w); } }); ro.observe(el); }
         },
-        // every second: update the clock and the "x min" countdowns from the times we already have
+        // every second: clock and countdowns, in place
         tick(el, w, ctx) {
           const c = el.querySelector('[data-clock]'); if (c) c.textContent = ctx.fmtTime(new Date());
-          if (new Date().getSeconds() % 15 === 0) paint(el, w, ctx);
+          if (updateTimes(el, w, ctx)) paint(el, w, ctx);
         }
       }
     },
@@ -204,6 +288,9 @@
 .tr-head b { font-size: 1.6em; line-height: 1.05; }
 .tr-clock { margin-left: auto; font-size: 1.4em; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3em; }
+.tr-view { flex: 1 1 0; min-height: 0; overflow: hidden; position: relative; -webkit-mask-image: linear-gradient(180deg, #000 92%, transparent); mask-image: linear-gradient(180deg, #000 92%, transparent); }
+.tr-scroll { will-change: transform; }
+.tr-none { list-style: none; }
 .tr-list li { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 3.6em 5em; gap: .6em; align-items: center; padding: .45em .6em; border-radius: .4em; background: rgba(255,255,255,.07); }
 .tr-list li.tr-first { background: rgba(255,255,255,.14); font-size: 1.18em; }
 .tr-list li.tr-x { opacity: .55; }
@@ -227,7 +314,9 @@
 .tr-when small { font-size: .5em; color: #fff; opacity: .8; }
 .tr-can { color: #ff7a6b !important; font-size: .8em !important; }
 .tr-none { padding: 1em; text-align: center; opacity: .8; }
-.tr-f { margin-top: auto; font-size: .45em; opacity: .6; }
+.tr-f { font-size: .45em; opacity: .6; flex: none; }
+.tr-head { flex: none; }
+.tr-gap { list-style: none; background: none !important; padding: 0 !important; }
 @container (max-aspect-ratio: 1/1) {
   .tr-list li { grid-template-columns: 2.4em minmax(0, 1fr) 3.6em; }
   .tr-plat { display: none; }

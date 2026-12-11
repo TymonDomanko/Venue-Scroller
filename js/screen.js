@@ -24,7 +24,18 @@
     if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 900); }
     dur = durOf(p); t0 = Date.now() - (resume || 0);
   }
+  let holding = null;
   function frame() {
+    // a countdown (or other widget) can take over: show its page and hold it there
+    const tk = VS.takeover(S);
+    if (tk) {
+      const k = list.findIndex(p => p.id === tk.id);
+      if (k >= 0) {
+        if (!cur || cur._page.id !== tk.id) show(k);
+        holding = tk.id; t0 = Date.now(); bar.style.width = '0%';
+        return;
+      }
+    } else if (holding) { holding = null; show(i + 1); return; }
     const el = paused ? pausedAt : Date.now() - t0;
     bar.style.width = Math.min(100, el / dur * 100) + '%';
     bar.parentElement.hidden = !S.settings.bar;

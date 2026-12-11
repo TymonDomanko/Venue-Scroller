@@ -74,6 +74,7 @@
   }
   function page(key, i) {
     const p = Object.assign({ id: uid(), name: 'New page', mult: 1, enabled: true, widgets: [] }, PAL[(i || 0) % PAL.length]);
+    if (S && S.settings && S.settings.defaultFont) p.font = S.settings.defaultFont; // new pages use the standard font
     const t = templates[key];
     if (t) { p.name = t.name; p.widgets = (t.make(widget) || []).filter(Boolean); }
     return p;
@@ -94,6 +95,8 @@
     if (!c || !Array.isArray(c.pages)) return sample();
     c.venue = Object.assign({}, sample().venue, { sample: false }, c.venue);
     c.settings = Object.assign({ base: 12, transition: 'fade', bar: true }, c.settings);
+    if (!Array.isArray(c.settings.fonts) || !c.settings.fonts.length) c.settings.fonts = BUILTIN_FONTS.slice();
+    if (!c.settings.defaultFont) c.settings.defaultFont = c.settings.fonts[0];
     c.addons = Array.isArray(c.addons) ? c.addons.filter(a => a && a.url) : [];
     c.addonSettings = c.addonSettings && typeof c.addonSettings === 'object' ? c.addonSettings : {};
     c.assets = c.assets && typeof c.assets === 'object' ? c.assets : {};
@@ -105,6 +108,21 @@
     });
     for (const a of Object.values(addons)) if (a.normalise) { try { a.normalise(c, ctxFor(c)); } catch (e) { console.error(e); } }
     return c;
+  }
+
+  // ---------------- fonts ----------------
+  // the four built-in fonts are loaded by the page; any other Google Font named in Fonts is loaded here
+  const BUILTIN_FONTS = ['Archivo', 'Bebas Neue', 'DM Serif Display', 'Space Grotesk'];
+  const loadedFonts = new Set(BUILTIN_FONTS);
+  function loadFonts(list) {
+    for (const f of list || []) {
+      const name = String(f || '').trim();
+      if (!name || loadedFonts.has(name) || !/^[A-Za-z0-9 ]{2,60}$/.test(name)) continue;
+      loadedFonts.add(name);
+      const l = document.createElement('link'); l.rel = 'stylesheet';
+      l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(name).replace(/%20/g, '+') + '&display=swap';
+      document.head.appendChild(l);
+    }
   }
 
   // ---------------- storage (IndexedDB, falls back to localStorage) ----------------
@@ -129,6 +147,7 @@
     const raw = (await store.get('config')) || ls.get('vs-local');
     await loadAddons(raw && raw.addons);
     S = normalise(raw ? clone(raw) : sample());
+    loadFonts(S.settings.fonts);
     startProviders();
     return S;
   }
@@ -241,6 +260,17 @@
     return [days, time, dates].filter(Boolean).join(', ') || 'Scheduled';
   }
 
+  // ---------------- take-overs ----------------
+  // a widget can ask for its page to stay on screen (e.g. a countdown close to zero): def.takeover(w, ctx) -> true
+  function takeover(cfg) {
+    const c = ctx();
+    for (const p of (cfg || S).pages) {
+      if (!p.enabled || !pageActive(p, cfg)) continue;
+      for (const w of p.widgets || []) { const d = widgets[w.type]; if (d && d.takeover) { try { if (d.takeover(w, c)) return p; } catch (e) {} } }
+    }
+    return null;
+  }
+
   // ---------------- rendering ----------------
   const pct = (v, n) => +(v / n * 100).toFixed(4) + '%';
   const posCSS = w => 'left:' + pct(w.x, COLS) + ';top:' + pct(w.y, ROWS) + ';width:' + pct(w.w, COLS) + ';height:' + pct(w.h, ROWS);
@@ -249,7 +279,8 @@
     if (!def) return '<div class="missing">Missing add-on for “' + esc(w.type) + '”</div>';
     try { return def.render(w, c, p) || ''; } catch (e) { console.error(e); return '<div class="missing">' + esc(def.label) + ' failed: ' + esc(e.message) + '</div>'; }
   }
-  function pageHTML(p) { const c = ctx(); return (p.widgets || []).map(w => '<div class="w w-' + esc(w.type) + '" data-id="' + esc(w.id) + '" style="' + posCSS(w) + '">' + inner(w, p, c) + '</div>').join(''); }
+  const fontCSS = w => w.font && w.font !== 'Page font' ? ';font-family:\'' + esc(w.font) + '\', system-ui, sans-serif' : '';
+  function pageHTML(p) { const c = ctx(); return (p.widgets || []).map(w => '<div class="w w-' + esc(w.type) + '" data-id="' + esc(w.id) + '" style="' + posCSS(w) + fontCSS(w) + '">' + inner(w, p, c) + '</div>').join(''); }
   function styleStage(el, p) { el.style.background = p.bg; el.style.color = p.ink; el.style.fontFamily = "'" + (p.font || 'Archivo') + "', system-ui, sans-serif"; }
   function each(root, fn) {
     const p = root._page; if (!p) return;
@@ -296,6 +327,6 @@
     get config() { return S; }, set config(v) { S = v; },
     boot, normalise, sample, page, widget, store, chan,
     usedAssets, packBackup, unpackBackup, addBackup, downloadBackup,
-    ctx, posCSS, draw, fit, tick, refreshData, pageActive, scheduleText
+    ctx, posCSS, draw, fit, tick, refreshData, pageActive, scheduleText, takeover, loadFonts, BUILTIN_FONTS
   };
 })();

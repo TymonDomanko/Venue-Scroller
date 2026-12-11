@@ -37,6 +37,7 @@
         '<li class="' + (k === cur ? 'on' : '') + (p.enabled ? '' : ' off') + '" data-k="' + k + '">' +
         '<span class="sw" style="background:' + esc(p.bg) + ';color:' + esc(p.ink) + '">' + (k + 1) + '</span>' +
         '<span class="nm">' + esc(p.name || 'Untitled') + '<small>' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s · ×' + p.mult + (p.enabled ? '' : ' · off') + (p.schedule && p.schedule.on ? ' · 🕑 ' + esc(VS.scheduleText(p)) : '') + '</small></span>' +
+        '<span class="wl">' + ((p.widgets || []).length ? p.widgets.slice().reverse().map(w => '<button data-w="' + esc(w.id) + '" class="' + (k === cur && w.id === sel ? 'on' : '') + '" title="Edit this widget">' + esc(wName(w)) + '</button>').join('') : '<i>No widgets yet</i>') + '</span>' +
         '<span class="pb"><button data-a="up" title="Move up">↑</button><button data-a="dn" title="Move down">↓</button><button data-a="dup">Copy</button><button data-a="del" class="danger">Delete</button></span></li>').join('');
     }
     function renderStage() {
@@ -47,13 +48,29 @@
       if (s) { s.classList.add('sel'); s.insertAdjacentHTML('beforeend', '<i class="rh"></i>'); }
       fit(frame, stage);
     }
+    // every colour used anywhere in the setup, most used first
+    function usedColours() {
+      const n = new Map(), add = v => { if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) { const c = v.toLowerCase(); n.set(c, (n.get(c) || 0) + 1); } };
+      S.pages.forEach(p => { add(p.bg); add(p.ink); add(p.accent); (p.widgets || []).forEach(w => Object.values(w).forEach(add)); });
+      return [...n.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
+    }
+    // a short name for a widget: its type, plus a hint of its text
+    function wName(w) {
+      const def = TYPES[w.type], hint = String(w.text || w.title || w.label || w.station || '').replace(/\s+/g, ' ').trim();
+      return (def ? def.label : w.type) + (hint ? ': ' + (hint.length > 16 ? hint.slice(0, 15) + '…' : hint) : '');
+    }
     function field(o, f, fallback) {
       const [k, label, kind, opts] = f, v = o[k] != null && o[k] !== '' ? o[k] : (fallback || '');
       const id = 'f-' + k;
       if (kind === 'chk') return '<label class="row" for="' + id + '">' + label + '<input type="checkbox" id="' + id + '" data-k="' + k + '"' + (o[k] ? ' checked' : '') + '></label>';
-      if (kind === 'sel') return '<label for="' + id + '">' + label + '<select id="' + id + '" data-k="' + k + '">' + opts.map(x => '<option' + (String(x) === String(v) ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>';
+      if (kind === 'sel') return '<label for="' + id + '">' + label + '<select id="' + id + '" data-k="' + k + '">' + (typeof opts === 'function' ? opts(S) : opts).map(x => '<option' + (String(x) === String(v) ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>';
       if (kind === 'area') return '<label for="' + id + '">' + label + '<textarea id="' + id + '" data-k="' + k + '" rows="4">' + esc(v) + '</textarea></label>';
       if (kind === 'img') { const a = S.assets[String(o.src || '').replace(/^asset:/, '')]; return '<label>' + label + '<input type="file" accept="image/*" data-k="' + k + '" data-img="1"></label>' + (o.src ? '<p class="hint">' + esc(a ? a.name : 'Image') + '</p><button data-clear="src">Remove image</button>' : ''); }
+      if (kind === 'color') {
+        const used = usedColours().filter(c => c !== String(v).toLowerCase()).slice(0, 14);
+        return '<label for="' + id + '">' + label + '<input id="' + id + '" type="color" data-k="' + k + '" value="' + esc(v) + '"></label>' +
+          (used.length ? '<div class="swatches" aria-label="Colours already used">' + used.map(c => '<button type="button" class="swc" data-swk="' + k + '" data-sw="' + c + '" style="background:' + c + '" title="' + c + '"></button>').join('') + '</div>' : '');
+      }
       const t = { num: 'number', color: 'color', time: 'time', datetime: 'datetime-local' }[kind] || 'text';
       return '<label for="' + id + '">' + label + '<input id="' + id + '" type="' + t + '" data-k="' + k + '" value="' + esc(v) + '"' + (kind === 'num' ? ' step="any"' : '') + '></label>';
     }
@@ -74,7 +91,8 @@
       if (!p) { el.innerHTML = '<p class="hint">Add a page to start.</p>'; return; }
       if (w) {
         const def = TYPES[w.type];
-        el.innerHTML = '<div class="h"><h3>' + esc(def ? def.label : w.type) + '</h3><button data-act="desel">Page settings</button></div>' +
+        el.innerHTML = '<button data-act="desel" class="back" title="Back to the page (Esc)">← ' + esc(p.name || 'Page') + '</button>' +
+          '<div class="h"><h3>' + esc(def ? def.label : w.type) + '</h3></div>' +
           (def ? '<p class="hint">From add-on: ' + esc((VS.addons[def.addon] || {}).name || def.addon) + '</p>' : '<p class="hint">The add-on for this widget isn\'t loaded. Add it under Add-ons, or delete the widget.</p>') +
           '<div class="pos">' + ['x', 'y', 'w', 'h'].map(k => '<label>' + k.toUpperCase() + '<input type="number" data-k="' + k + '" value="' + w[k] + '"></label>').join('') + '</div>' +
           (def ? def.fields : []).map(f => field(w, f, f[2] === 'color' ? (f[0] === 'color' ? p.ink : '#000000') : '')).join('') +
@@ -88,8 +106,9 @@
           field(p, ['enabled', 'Show this page', 'chk']) +
           scheduleHTML(p) +
           field(p, ['bg', 'Background', 'color']) + field(p, ['ink', 'Text colour', 'color']) + field(p, ['accent', 'Accent', 'color']) +
-          field(p, ['font', 'Font', 'sel', ['Archivo', 'Bebas Neue', 'DM Serif Display', 'Space Grotesk']]) +
-          '<p class="hint">Click a widget on the page to edit it, or add one from the bar above the page.</p>';
+          field(p, ['font', 'Font', 'sel', S.settings.fonts]) +
+          '<h3 class="sub">Widgets on this page</h3>' +
+          ((p.widgets || []).length ? '<ul class="wlist">' + p.widgets.slice().reverse().map(w => '<li><button data-pick="' + esc(w.id) + '">' + esc(wName(w)) + '</button></li>').join('') + '</ul><p class="hint">Top of the list is in front.</p>' : '<p class="hint">None yet. Add one from the bar above the page.</p>');
         el.dataset.mode = 'p';
       }
     }
@@ -101,8 +120,34 @@
       $('#tpl').innerHTML = Object.entries(VS.templates).map(([k, t]) => '<option value="' + esc(k) + '">' + esc(t.name) + '</option>').join('');
       if (tv && VS.templates[tv]) $('#tpl').value = tv;
       $('#bSafety').hidden = !hasWeather();
+      renderFonts();
       renderPages(); renderStage(); renderInsp(); loopInfo();
     }
+    // --- standard fonts ---
+    function renderFonts() {
+      const F = S.settings.fonts;
+      $('#fontList').innerHTML = F.map((f, i) => '<li style="font-family:\'' + esc(f) + '\', system-ui"><span>' + esc(f) + (f === S.settings.defaultFont ? ' <small>(default)</small>' : '') + '</span>' +
+        (f !== S.settings.defaultFont ? '<button data-fdef="' + i + '" title="Use for new pages">Make default</button>' : '') + (F.length > 1 ? '<button data-fdel="' + i + '" title="Remove">✕</button>' : '') + '</li>').join('');
+    }
+    $('#fontList').addEventListener('click', e => {
+      const F = S.settings.fonts, d = e.target.dataset;
+      if (d.fdef != null) { snapshot(); S.settings.defaultFont = F[+d.fdef]; changed(true); }
+      if (d.fdel != null) {
+        const f = F[+d.fdel], inUse = S.pages.some(p => p.font === f || p.widgets.some(w => w.font === f));
+        if (inUse) { status('“' + f + '” is used on a page or widget, so it was kept. Change those first.', 'warn'); return; }
+        snapshot(); F.splice(+d.fdel, 1); if (S.settings.defaultFont === f) S.settings.defaultFont = F[0]; changed(true);
+      }
+    });
+    function addFont() {
+      const name = $('#fontAdd').value.trim().replace(/\s+/g, ' ');
+      if (!name) return;
+      if (!/^[A-Za-z0-9 ]{2,60}$/.test(name)) { status('Use the font’s name as Google Fonts shows it, e.g. Poppins', 'warn'); return; }
+      if (S.settings.fonts.some(f => f.toLowerCase() === name.toLowerCase())) { $('#fontAdd').value = ''; return; }
+      snapshot(); S.settings.fonts.push(name); VS.loadFonts([name]); $('#fontAdd').value = '';
+      changed(true); status('Added ' + name + '. If it doesn’t look different, check the spelling on fonts.google.com.', 'ok');
+    }
+    $('#fontGo').onclick = addFont;
+    $('#fontAdd').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addFont(); } });
 
     // --- inspector input ---
     $('#insp').addEventListener('input', e => {
@@ -136,6 +181,12 @@
       changed(true);
     });
     $('#insp').addEventListener('click', e => {
+      if (e.target.dataset.sw) {
+        const inp = $('#insp input[data-k="' + e.target.dataset.swk + '"]');
+        if (inp) { inp.value = e.target.dataset.sw; inp.dispatchEvent(new Event('input', { bubbles: true })); renderInsp(); }
+        return;
+      }
+      if (e.target.dataset.pick) { sel = e.target.dataset.pick; render(); return; }
       const a = e.target.dataset.act, c = e.target.dataset.clear, p = page(), w = widget();
       if (c && w) { snapshot(); w[c] = ''; changed(true); return; }
       if (!a) return;
@@ -172,6 +223,7 @@
     $('#pages').addEventListener('click', e => {
       const li = e.target.closest('li'); if (!li) return;
       const k = +li.dataset.k, a = e.target.dataset.a, P = S.pages;
+      if (e.target.dataset.w) { cur = k; sel = e.target.dataset.w; render(); return; }
       if (!a) { cur = k; sel = null; render(); return; }
       snapshot();
       if (a === 'up' && k > 0) { [P[k], P[k - 1]] = [P[k - 1], P[k]]; cur = k - 1; }
@@ -191,16 +243,16 @@
     $('#sTrans').onchange = e => { snapshot(); S.settings.transition = e.target.value; changed(false); };
     $('#sBar').onchange = e => { snapshot(); S.settings.bar = e.target.checked; changed(false); };
     $('#bUndo').onclick = undo;
-    function undo() { const h = hist.pop(); if (!h) return; setS(VS.normalise(JSON.parse(h))); VS.restartProviders(); cur = Math.min(cur, S.pages.length - 1); sel = null; histT = 0; changed(true); }
+    function undo() { const h = hist.pop(); if (!h) return; setS(VS.normalise(JSON.parse(h))); VS.loadFonts(S.settings.fonts); VS.restartProviders(); cur = Math.min(cur, S.pages.length - 1); sel = null; histT = 0; changed(true); }
 
     // --- drag & resize on stage ---
     let drag = null;
     stage.addEventListener('pointerdown', e => {
       const el = e.target.closest('.w');
-      if (!el) { if (sel) { sel = null; renderStage(); renderInsp(); } return; }
+      if (!el) { if (sel) { sel = null; renderStage(); renderInsp(); renderPages(); } return; }
       const w = page().widgets.find(x => x.id === el.dataset.id); if (!w) return;
       e.preventDefault();
-      if (sel !== w.id) { sel = w.id; renderStage(); renderInsp(); }
+      if (sel !== w.id) { sel = w.id; renderStage(); renderInsp(); renderPages(); }
       const node = stage.querySelector('[data-id="' + w.id + '"]');
       drag = { w, node, sx: e.clientX, sy: e.clientY, o: { x: w.x, y: w.y, w: w.w, h: w.h }, rs: e.target.classList.contains('rh'), moved: false };
       stage.setPointerCapture(e.pointerId);
@@ -220,6 +272,7 @@
     stage.addEventListener('pointercancel', endDrag);
     document.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+      if (e.key === 'Escape' && sel && !document.querySelector('dialog[open]')) { if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) document.activeElement.blur(); sel = null; render(); return; }
       if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
       const w = widget(); if (!w) return;
       const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -328,7 +381,7 @@
     async function restore(cfg, what) {
       snapshot();
       await VS.loadAddons(cfg.addons); // add-ons are restored from their URLs
-      setS(VS.normalise(JSON.parse(JSON.stringify(cfg)))); VS.restartProviders();
+      setS(VS.normalise(JSON.parse(JSON.stringify(cfg)))); VS.loadFonts(S.settings.fonts); VS.restartProviders();
       cur = 0; sel = null; changed(true);
       status('Restored ' + what + '. Press Save to show it on screen.', 'warn');
       dlg.close();

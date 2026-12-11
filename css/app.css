@@ -163,3 +163,21 @@ body:not([data-route]) #player { position: fixed; }
 .days label { display: flex; flex-direction: row; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 0; color: var(--ink); font-size: 13px; cursor: pointer; }
 .days input { width: 16px; height: 16px; }
 .pos.two { grid-template-columns: 1fr 1fr; }
+.swatches { display: flex; flex-wrap: wrap; gap: 4px; margin: -4px 0 10px; }
+.swc { width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 6px; border: 1px solid rgba(0,0,0,.2); }
+.swc:hover { transform: scale(1.15); border-color: var(--ink); }
+#pages .wl { grid-column: 2; display: flex; flex-wrap: wrap; gap: 3px; }
+#pages .wl button { min-height: 0; padding: 1px 7px; font-size: 11px; border-radius: 99px; background: var(--soft); border-color: transparent; color: var(--mute); }
+#pages li.on .wl button { background: #fff; border-color: var(--line); }
+#pages li .wl button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
+#pages .wl i { font-size: 11px; color: var(--mute); }
+.back { border: 0; background: none; padding: 4px 0; min-height: 0; color: var(--acc); font-weight: 600; margin-bottom: 6px; }
+.back:hover { text-decoration: underline; }
+h3.sub { margin: 16px 0 6px; font-size: 13px; color: var(--mute); }
+.wlist { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 4px; }
+.wlist button { width: 100%; justify-content: flex-start; min-height: 32px; font-size: 13px; }
+.fonts { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
+.fonts li { display: flex; align-items: center; gap: 6px; font-size: 16px; }
+.fonts li span { flex: 1; }
+.fonts li small { font-family: Archivo, system-ui; color: var(--mute); font-size: 11px; }
+.fonts button { min-height: 26px; padding: 1px 8px; font-size: 12px; font-family: Archivo, system-ui; }

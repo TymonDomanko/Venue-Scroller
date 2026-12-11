@@ -7,6 +7,12 @@ Digital signage for a venue. A screen cycles through pages automatically, and yo
 - **Add-ons**: widgets, page templates and live data all come from add-ons, including the built-in ones. Load extra add-ons by URL under **Add-ons**. See [ADDONS.md](ADDONS.md) to write your own.
 - **Fits any screen**: pages fill the whole display whatever its shape (16:9, 16:10, 4:3, ultrawide or portrait). Positions are proportional, text scales with the screen and shrinks if it would overflow. Use *Preview screen shape* in the editor to check a layout on your screen's shape.
 
+## Screen maker tips
+
+- **Page list**: each page shows its widgets; click one to jump straight to it. In widget settings, **← page name** (or **Esc**) goes back to the page.
+- **Colours**: under every colour picker are swatches of colours already used in the setup, most used first.
+- **Fonts**: the Fonts card lists your standard fonts. Add any Google Font by name, pick the default for new pages, and choose a font per page or per text widget ("Page font" follows the page).
+
 ## Timing
 
 Set one **standard page time** (for example 12 s). Each page has a **multiplier** (×0.25 to ×5), so a ×2 page shows for 24 s and a ×0.5 page for 6 s. The sidebar shows how long the full loop takes.
@@ -47,6 +53,10 @@ Screen maker → **Safety levels**. Temperature and UV each have a list of level
 The highest level reached is used. Temperature can compare against feels-like or air temperature. **Reset to defaults** puts them back.
 
 On tall (portrait) screens it stacks into one column, and text grows to fill the screen.
+
+### Countdown take-over
+
+A countdown can **take over the screen**: set *Take over the screen this many minutes before zero*. From then until *this many minutes after zero*, the screen shows that page and holds it there, then carries on with the loop. It respects the page's schedule and *Show this page*.
 
 ## Rain radar
 

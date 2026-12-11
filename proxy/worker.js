@@ -119,7 +119,17 @@ async function bomRadar(u, env, ctx, headers) {
   const keyUrl = 'https://bom-radar.cache' + u.pathname + '?id=' + (u.searchParams.get('id') || '');
   if (cache) { const hit = await cache.match(keyUrl); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
   let res;
-  if (u.pathname === '/bom/radar/frames') {
+  if (u.pathname === '/bom/radar/tileframes') {
+    // frame times of BoM's tiled radar layer (the tiles themselves are loaded by the browser)
+    const r = await fetch('https://api.bom.gov.au/apikey/v1/mapping/timeseries/wmts/1.0.0/WMTSCapabilities.xml', { headers: { 'User-Agent': 'VenueScroller-data-worker', Accept: 'application/xml' } });
+    if (!r.ok) throw new Error('BoM capabilities HTTP ' + r.status);
+    const xml = await r.text(), at = xml.indexOf('>atm_surf_air_precip_reflectivity_dbz<');
+    if (at < 0) throw new Error('radar layer not found');
+    const end = xml.indexOf('</Layer>', at), blk = xml.slice(at, end < 0 ? undefined : end);
+    const dim = /<Dimension>[\s\S]*?<\/Dimension>/.exec(blk);
+    const times = dim ? [...dim[0].matchAll(/<Value>([^<]+)<\/Value>/g)].flatMap(m => m[1].split(',')).map(t => t.trim().replace(/:\d\dZ$/, 'Z')).filter(t => /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/.test(t)) : [];
+    res = new Response(JSON.stringify({ frames: times.sort().slice(-9) }), { headers: { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=120' } });
+  } else if (u.pathname === '/bom/radar/frames') {
     const id = u.searchParams.get('id') || '';
     if (!RADAR_ID.test(id)) return json({ error: 'Radar ID should look like IDR713' }, 400, headers);
     let names;
@@ -154,7 +164,7 @@ export async function handle(request, env = {}, ctx = null) {
     return json({ day: today(), used, limit, remaining: Math.max(0, limit - used), resetsAt: today() + 'T24:00:00Z' }, 200, c.headers);
   }
 
-  if (u.pathname === '/bom/radar/frames' || u.pathname.startsWith('/bom/radar/img/')) {
+  if (u.pathname === '/bom/radar/frames' || u.pathname === '/bom/radar/tileframes' || u.pathname.startsWith('/bom/radar/img/')) {
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
     if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
     if (await countRequest(env, ctx) > limit) return json({ error: 'The data worker has reached its daily limit.' }, 429, c.headers);

@@ -179,7 +179,7 @@ export async function handle(request, env = {}, ctx = null) {
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
     if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
     if (await countRequest(env, ctx) > limit) return json({ error: 'The data worker has reached its daily limit.' }, 429, c.headers);
-    const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://cw-events.cache/v1';
+    const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://cw-events.cache/v2';
     if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
     try {
       const res = new Response(JSON.stringify(await loadEvents(fetch)), { headers: { ...c.headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } });

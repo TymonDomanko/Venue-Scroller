@@ -7,6 +7,9 @@
 #   TFNSW_API_KEY           your Transport for NSW Open Data key (for train departures; optional)
 #   BOM_RADAR_KEY           any passphrase (optional): switches on BoM radar for venues that enter the
 #                           same key in the radar settings (BoM's free radar is for in-house use only)
+#   DEPUTY_TOKEN            (optional) Deputy permanent token for the backstage crew page. Or set it in
+#                           Cloudflare instead (Worker → Settings → Variables and Secrets); either works
+#   CREW_KEY                (optional) passphrase the crew page must send, so only your screens can read names
 # Then: Actions tab → "Deploy data worker" → Run workflow.
 #
 # The first successful deploy writes the worker's address into js/config.js and commits it,
@@ -65,11 +68,15 @@ jobs:
         env:
           TFNSW: ${{ secrets.TFNSW_API_KEY }}
           BOM: ${{ secrets.BOM_RADAR_KEY }}
+          DEPUTY: ${{ secrets.DEPUTY_TOKEN }}
+          CREW: ${{ secrets.CREW_KEY }}
         run: |
           {
             echo 'list<<EOF'
             [ -n "$TFNSW" ] && echo TFNSW_API_KEY
             [ -n "$BOM" ] && echo BOM_RADAR_KEY
+            [ -n "$DEPUTY" ] && echo DEPUTY_TOKEN
+            [ -n "$CREW" ] && echo CREW_KEY
             echo EOF
           } >> "$GITHUB_OUTPUT"
 
@@ -85,6 +92,8 @@ jobs:
         env:
           TFNSW_API_KEY: ${{ secrets.TFNSW_API_KEY }}
           BOM_RADAR_KEY: ${{ secrets.BOM_RADAR_KEY }}
+          DEPUTY_TOKEN: ${{ secrets.DEPUTY_TOKEN }}
+          CREW_KEY: ${{ secrets.CREW_KEY }}
 
       - name: Point the site at the worker
         env:

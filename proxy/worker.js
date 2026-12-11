@@ -12,6 +12,8 @@
 //                 use, so this keeps it to your own venues. Fetched over FTP (raw TCP sockets).
 //   /cw/events -> Carriageworks What's On (events + session times) as JSON, read from carriageworks.com.au
 //                 and cached for 30 minutes (the site itself doesn't allow browser reads)
+//   /cw/crew?k=…  -> today's back-of-house shifts from Deputy (short first names), cached for 5 minutes.
+//                 Needs the DEPUTY_TOKEN secret and DEPUTY_HOST variable; if CREW_KEY is set, requests must carry it.
 //   /status    -> today's request count and limit (JSON)
 // Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
 //
@@ -21,6 +23,8 @@
 //                    Empty = any site. (Stops other websites using your worker; it can't stop scripts.)
 // Secrets, optional:
 //   BOM_RADAR_KEY    any passphrase; switches on BoM radar for venues that enter the same key
+//   DEPUTY_TOKEN     Deputy permanent token (read-only user), for /cw/crew. It never reaches browsers
+//   CREW_KEY         optional passphrase: /cw/crew answers only requests that carry it as k=…
 //   TFNSW_API_KEY    Transport for NSW Open Data key, for train departures. Set with:
 //                    npx wrangler secret put TFNSW_API_KEY      (it never reaches browsers)
 // Bindings, optional (see README):
@@ -28,6 +32,7 @@
 //   RATE_LIMITER     a rate-limit binding (e.g. 60 requests per minute per IP).
 
 import { loadEvents } from './cw-events.js';
+import { loadCrew } from './cw-crew.js';
 
 const ROUTES = [
   ['/uv', 'https://uvdata.arpansa.gov.au/xml/uvvalues.xml', 'exact'],
@@ -186,6 +191,20 @@ export async function handle(request, env = {}, ctx = null) {
       if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     } catch (e) { return json({ error: 'Carriageworks events: ' + (e.message || e) }, 502, c.headers); }
+  }
+
+  if (u.pathname === '/cw/crew') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
+    if (env.CREW_KEY && u.searchParams.get('k') !== env.CREW_KEY) return json({ error: 'The crew list needs the right key.' }, 403, c.headers);
+    if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
+    if (await countRequest(env, ctx) > limit) return json({ error: 'The data worker has reached its daily limit.' }, 429, c.headers);
+    const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://cw-crew.cache/v1/' + today() + '/' + (await sha(String(env.DEPUTY_HOST) + (env.CREW_KEY || '')));
+    if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
+    try {
+      const res = new Response(JSON.stringify(await loadCrew(fetch, env)), { headers: { ...c.headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } });
+      if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    } catch (e) { return json({ error: 'Deputy: ' + (e.message || e) }, e.status || 502, c.headers); }
   }
 
   let target = null;

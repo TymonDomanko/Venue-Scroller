@@ -113,6 +113,7 @@ One small Cloudflare Worker (`proxy/worker.js`) serves every venue's **measured*
 | `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard → My Profile → API Tokens → Create Token → *Edit Cloudflare Workers* template |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → Account ID |
 | `TFNSW_API_KEY` | Transport for NSW Open Data Hub (for train departures) |
+| `DEPUTY_TOKEN`, `CREW_KEY` | optional, for Carriageworks' backstage crew page (`/cw/crew`): a read-only Deputy permanent token, and any passphrase the page must send. `DEPUTY_HOST` (the Deputy address) is in `proxy/wrangler.toml`. Staff names go out as first name plus just enough last-name letters to be unique that day |
 
 Then go to the Actions tab → **Deploy data worker** → **Run workflow**. It creates the request counter, uploads the TfNSW key as a worker secret, deploys, and writes the worker's address into `js/config.js` for you. After that it redeploys automatically whenever `proxy/` changes.
 

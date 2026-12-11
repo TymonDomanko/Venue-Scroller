@@ -40,7 +40,7 @@ http.createServer(async (req, res) => {
     if (!noCache && hit && Date.now() - hit.at < (req.url.startsWith('/tfnsw/departure_mon') || req.url.startsWith('/bom/radar/frames') ? 30000 : 300000)) ({ status, headers, data } = hit);
     else {
       const reqHeaders = {}; if (req.headers.origin) reqHeaders.Origin = req.headers.origin;
-      const env = { DAILY_LIMIT: process.env.DAILY_LIMIT, ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS, TFNSW_API_KEY: process.env.TFNSW_API_KEY, BOM_RADAR_KEY: process.env.BOM_RADAR_KEY, __tcp: tcp, __ftpHost: process.env.FTP_TEST_HOST, __ftpPort: process.env.FTP_TEST_PORT };
+      const env = { DAILY_LIMIT: process.env.DAILY_LIMIT, ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS, TFNSW_API_KEY: process.env.TFNSW_API_KEY, BOM_RADAR_KEY: process.env.BOM_RADAR_KEY, DEPUTY_TOKEN: process.env.DEPUTY_TOKEN, DEPUTY_HOST: process.env.DEPUTY_HOST, CREW_KEY: process.env.CREW_KEY, __tcp: tcp, __ftpHost: process.env.FTP_TEST_HOST, __ftpPort: process.env.FTP_TEST_PORT };
       const r = await handle(new Request(url, { method: req.method, headers: reqHeaders, body: req.method === 'POST' ? body : undefined }), env, null);
       status = r.status; headers = Object.fromEntries(r.headers); data = Buffer.from(await r.arrayBuffer());
       if (status === 200 && req.method !== 'OPTIONS') memo.set(key, { at: Date.now(), status, headers, data });

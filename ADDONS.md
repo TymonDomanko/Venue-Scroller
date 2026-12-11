@@ -25,6 +25,7 @@ VenueScroller.addon({
       defaults: { w: 16, h: 8, size: 40, station: 'Sydney', color: '' }, // w/h on a 48×27 grid
       fields: [                 // the screen maker builds the settings panel from these
         ['station', 'Tide station', 'text'],
+        ['token', 'Access key', 'password'],   // dots instead of letters, can't be copied from the box
         ['size', 'Size (px)', 'num'],
         ['color', 'Colour', 'color'],
         ['tz', 'Time zone', 'text', null, w => w.size > 20]   // optional 5th item: show this field only when it returns true

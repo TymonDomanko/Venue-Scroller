@@ -4,6 +4,7 @@
 #   CLOUDFLARE_API_TOKEN    Cloudflare dashboard → My Profile → API Tokens → Create Token →
 #                           "Edit Cloudflare Workers" template
 #   CLOUDFLARE_ACCOUNT_ID   Cloudflare dashboard → Workers & Pages → Account ID (right-hand side)
+#   GOVEE_API_KEY           optional: Govee Developer API key, for the Govee sensors route
 #   TFNSW_API_KEY           your Transport for NSW Open Data key (for train departures; optional)
 #   BOM_RADAR_KEY           any passphrase (optional): switches on BoM radar for venues that enter the
 #                           same key in the radar settings (BoM's free radar is for in-house use only)
@@ -65,11 +66,13 @@ jobs:
         env:
           TFNSW: ${{ secrets.TFNSW_API_KEY }}
           BOM: ${{ secrets.BOM_RADAR_KEY }}
+          GOVEE: ${{ secrets.GOVEE_API_KEY }}
         run: |
           {
             echo 'list<<EOF'
             [ -n "$TFNSW" ] && echo TFNSW_API_KEY
             [ -n "$BOM" ] && echo BOM_RADAR_KEY
+            [ -n "$GOVEE" ] && echo GOVEE_API_KEY
             echo EOF
           } >> "$GITHUB_OUTPUT"
 
@@ -85,6 +88,7 @@ jobs:
         env:
           TFNSW_API_KEY: ${{ secrets.TFNSW_API_KEY }}
           BOM_RADAR_KEY: ${{ secrets.BOM_RADAR_KEY }}
+          GOVEE_API_KEY: ${{ secrets.GOVEE_API_KEY }}
 
       - name: Point the site at the worker
         env:

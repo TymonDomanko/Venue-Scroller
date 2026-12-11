@@ -70,6 +70,7 @@
         return '<label for="' + id + '">' + label + '<input id="' + id + '" type="color" data-k="' + k + '" value="' + esc(v) + '"></label>' +
           (used.length ? '<div class="swatches" aria-label="Colours already used">' + used.map(c => '<button type="button" class="swc" data-swk="' + k + '" data-sw="' + c + '" style="background:' + c + '" title="' + c + '"></button>').join('') + '</div>' : '');
       }
+      if (kind === 'password') return '<label for="' + id + '">' + label + '<input id="' + id + '" type="password" data-k="' + k + '" value="' + esc(v) + '" autocomplete="new-password" spellcheck="false" oncopy="return false" oncut="return false" ondragstart="return false"></label>';
       const t = { num: 'number', color: 'color', time: 'time', datetime: 'datetime-local' }[kind] || 'text';
       return '<label for="' + id + '">' + label + '<input id="' + id + '" type="' + t + '" data-k="' + k + '" value="' + esc(v) + '"' + (kind === 'num' ? ' step="any"' : '') + '></label>';
     }

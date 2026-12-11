@@ -82,13 +82,16 @@ export function parseSessions(html, ev) {
 
 // "Approx. 60 minute runtime (no interval)", "Runtime: 1 hour 30 minutes", "approx 1hr 45min" -> minutes (0 if none)
 export function parseRuntime(html) {
-  const t = text(html);
-  const i = t.search(/run(?:ning)?\s*-?\s*time|duration/i);
-  if (i < 0) return 0;
-  const near = t.slice(Math.max(0, i - 60), i + 80);
-  const h = /(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b/i.exec(near), m = /(\d+)\s*(?:minutes?|mins?|m)\b/i.exec(near);
-  const total = Math.round((h ? +h[1] * 60 : 0) + (m ? +m[1] : 0));
-  return total >= 5 && total <= 600 ? total : 0;
+  // look line by line (one <p> per line on event pages); ignore interval figures and arrival-time lines
+  const lines = String(html || '').split(/<\/p>|<br\s*\/?>|<\/li>|<\/div>/i).map(text).filter(Boolean);
+  for (const line of lines) {
+    if (!/run\s*-?\s*time|running\s*time|duration/i.test(line) || /before your|prior to|arrive/i.test(line)) continue;
+    let l = line.replace(/\([^)]*\)/g, ' ').replace(/\b(?:inc(?:l|luding|ludes)?\.?|plus|followed by|with)\b[\s\S]*$/i, ' ');
+    const h = /(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b/i.exec(l), m = /(\d+)\s*(?:minutes?|mins?|m)\b/i.exec(l);
+    const total = Math.round((h ? +h[1] * 60 : 0) + (m ? +m[1] : 0));
+    if (total >= 5 && total <= 600) return total;
+  }
+  return 0;
 }
 
 // exhibition hours page: <p><strong>Fri 11 Dec 2026</strong><br> 2:30pm–8:30pm, last entry 7:30pm</p>  (closed days say "Closed")

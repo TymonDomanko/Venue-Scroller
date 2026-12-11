@@ -14,6 +14,8 @@
 //                 use, so this keeps it to your own venues. Fetched over FTP (raw TCP sockets).
 //   /cw/events -> Carriageworks What's On (events + session times) as JSON, read from carriageworks.com.au
 //                 and cached for 30 minutes (the site itself doesn't allow browser reads)
+//   /govee/sensors -> temperature and humidity readings from your Govee sensors, as JSON (needs the GOVEE_API_KEY secret;
+//                 the key stays in the worker). Cached for 2 minutes. Only thermometer/hygrometer devices are returned.
 //   /status    -> today's request count and limit (JSON)
 // Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
 //
@@ -24,6 +26,8 @@
 //                    Empty = any site. (Stops other websites using your worker; it can't stop scripts.)
 // Secrets, optional:
 //   BOM_RADAR_KEY    any passphrase; switches on BoM radar for venues that enter the same key
+//   GOVEE_API_KEY    Govee Developer API key (Govee Home app → Profile → Settings → Apply for API Key), for the Govee sensors route.
+//                    npx wrangler secret put GOVEE_API_KEY
 //   TFNSW_API_KEY    Transport for NSW Open Data key, for train departures. Set with:
 //                    npx wrangler secret put TFNSW_API_KEY      (it never reaches browsers)
 // Bindings, optional (see README):
@@ -157,6 +161,37 @@ async function bomRadar(u, env, ctx, headers, gate) {
   return res;
 }
 
+// ---------------- Govee sensors ----------------
+const GOVEE = 'https://openapi.api.govee.com/router/api/v1';
+const goveeCap = (caps, inst) => (caps || []).find(c => c.instance === inst);
+async function goveeSensors(env, fetchFn) {
+  const h = { 'Govee-API-Key': env.GOVEE_API_KEY, 'Content-Type': 'application/json' };
+  const lr = await fetchFn(GOVEE + '/user/devices', { headers: h });
+  if (lr.status === 401) throw new Error('Govee rejected the API key');
+  if (!lr.ok) throw new Error('Govee device list HTTP ' + lr.status);
+  const list = ((await lr.json()).data || []).filter(d => goveeCap(d.capabilities, 'sensorTemperature') || goveeCap(d.capabilities, 'sensorHumidity'));
+  const sensors = await Promise.all(list.slice(0, 20).map(async d => {
+    const o = { id: d.device, sku: d.sku, name: d.deviceName || d.sku, online: null, tempC: null, humidity: null, battery: null };
+    try {
+      const r = await fetchFn(GOVEE + '/device/state', { method: 'POST', headers: h, body: JSON.stringify({ requestId: crypto.randomUUID(), payload: { sku: d.sku, device: d.device } }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const caps = ((await r.json()).payload || {}).capabilities || [];
+      const val = i => { const c = goveeCap(caps, i); return c && c.state ? c.state.value : null; };
+      const unit = String(((goveeCap(d.capabilities, 'sensorTemperature') || {}).parameters || {}).unit || '');
+      let t = val('sensorTemperature');
+      if (typeof t === 'object' && t) t = t.current;
+      if (typeof t === 'number') o.tempC = Math.round((/celsius/i.test(unit) ? t : (t - 32) * 5 / 9) * 10) / 10;   // Govee's default is Fahrenheit unless the unit says Celsius
+      let hu = val('sensorHumidity');
+      if (typeof hu === 'object' && hu) hu = hu.current;
+      if (typeof hu === 'number') o.humidity = Math.round(hu * 10) / 10;
+      const on = val('online'); if (typeof on === 'boolean') o.online = on;
+      const b = val('battery'); if (typeof b === 'number') o.battery = b;
+    } catch (e) { o.error = String(e.message || e); }
+    return o;
+  }));
+  return { updated: new Date().toISOString(), sensors };
+}
+
 export async function handle(request, env = {}, ctx = null) {
   let origin = request.headers.get('Origin') || '';
   // Plain <img> loads (the BoM radar layers) send no Origin header, only a Referer: use that site instead.
@@ -191,6 +226,20 @@ export async function handle(request, env = {}, ctx = null) {
       if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     } catch (e) { return json({ error: 'Carriageworks events: ' + (e.message || e) }, 502, c.headers); }
+  }
+
+  if (u.pathname === '/govee/sensors') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
+    if (!env.GOVEE_API_KEY) return json({ error: 'This data worker has no Govee key, so sensor readings are unavailable.' }, 503, c.headers);
+    if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
+    const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://govee.cache/v1';
+    if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
+    const over = await gate(); if (over) return over;
+    try {
+      const res = new Response(JSON.stringify(await goveeSensors(env, fetch)), { headers: { ...c.headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=120' } });
+      if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    } catch (e) { return json({ error: 'Govee: ' + (e.message || e) }, 502, c.headers); }
   }
 
   let target = null;

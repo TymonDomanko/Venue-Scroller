@@ -166,41 +166,29 @@
     while (f > 0.5 && head && head.scrollWidth > head.clientWidth + 1) { f -= 0.05; el.style.fontSize = base * f + 'px'; }
   }
 
-  // scroll the list up one row at a time and loop, like a station indicator board
+  // scroll the list upwards at a constant speed and loop seamlessly, with a one-row gap after the last train
+  function stopScroll(el) {
+    if (el._anim) { el._progress = el._anim.effect && el._anim.currentTime != null ? (el._anim.currentTime % el._dur) / el._dur : 0; el._anim.cancel(); el._anim = null; }
+  }
   function startScroll(el, w) {
-    clearInterval(el._scroll); el._scroll = null;
+    stopScroll(el);
     const view = el.querySelector('.tr-view'), list = el.querySelector('.tr-scroll');
     if (!view || !list) return;
-    list.style.transition = 'none'; list.style.transform = '';
     [...list.querySelectorAll('[data-clone]')].forEach(n => n.remove());
     const items = [...list.children];
-    if (w.scroll === false || list.scrollHeight <= view.clientHeight + 1 || items.length < 2) return;
-    // step one row at a time until the last train is in view, then slide through a gap and start again
-    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    if (w.scroll === false || list.scrollHeight <= view.clientHeight + 1 || items.length < 2 || !list.animate) { el._progress = 0; return; }
+    const rowH = (items[1] || items[0]).offsetHeight;
     const gapLi = document.createElement('li'); gapLi.className = 'tr-gap'; gapLi.dataset.clone = '1';
-    gapLi.style.height = Math.round((items[1] || items[0]).offsetHeight) + 'px';
+    gapLi.style.height = Math.round(rowH) + 'px';
     list.appendChild(gapLi);
     items.forEach(li => { const c = li.cloneNode(true); c.dataset.clone = '1'; list.appendChild(c); });
-    const end = items[items.length - 1].offsetTop + items[items.length - 1].offsetHeight;
-    // stop on a row edge, at the first row that lets the last train be fully in view
-    const maxOff = (items.map(li => li.offsetTop).find(t => end - t <= view.clientHeight + 1)) || 0;
-    const stops = items.map(li => li.offsetTop).filter(t => t > 0 && t < maxOff - 2);
-    stops.push(maxOff);
-    const restart = list.children[items.length + 1].offsetTop; // first repeated row
-    let idx = -1;
-    const step = () => {
-      if (!el.isConnected) { clearInterval(el._scroll); return; }
-      idx++;
-      if (idx < stops.length) {
-        list.style.transition = 'transform .7s ease';
-        list.style.transform = 'translateY(' + -stops[idx] + 'px)';
-      } else {
-        list.style.transition = 'transform 1.6s ease-in-out';
-        list.style.transform = 'translateY(' + -restart + 'px)';
-        setTimeout(() => { list.style.transition = 'none'; list.style.transform = ''; idx = -1; }, 1650);
-      }
-    };
-    el._scroll = setInterval(step, Math.max(1.5, +w.speed || 3) * 1000);
+    const loop = list.children[items.length + 1].offsetTop; // where the repeated list starts
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    const pxPerSec = (rowH + gap) / Math.max(1, +w.speed || 3); // "seconds per row" sets the speed
+    el._dur = loop / pxPerSec * 1000;
+    el._anim = list.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(' + -loop + 'px)' }], { duration: el._dur, iterations: Infinity, easing: 'linear' });
+    // carry on from where it was, so a refresh doesn't jump back to the top
+    if (el._progress) el._anim.currentTime = el._progress * el._dur;
   }
 
   function paint(el, w, ctx) {
@@ -211,6 +199,7 @@
     if (!c.data) return;
     const { rows, need, catchable } = pickRows(w, ctx, c.data);
     el._rows = rows; el._need = need; el._ok = catchable;
+    stopScroll(el);
     const age = c.at ? Math.round((Date.now() - c.at) / 60000) : 0;
     const note = c.err ? 'Couldn’t refresh, showing times from ' + age + ' min ago' : '';
     if (!rows.length) { el.innerHTML = message(w, ctx, need ? 'No trains you can make in the next while.' : 'No trains in the next while.', name); return; }
@@ -245,7 +234,7 @@
           ['following', 'Show the following train on the exact same route as “then”', 'chk'],
           ['rows', 'Rows on screen at once', 'num'],
           ['scroll', 'Scroll through the rest in a loop', 'chk'],
-          ['speed', 'Seconds per row when scrolling', 'num'],
+          ['speed', 'Scroll speed: seconds per row', 'num'],
           ['travel', 'Travel time to the station (minutes, 0 = off)', 'num'],
           ['autoWalk', 'Or estimate the walk from the venue location', 'chk'],
           ['hideMissed', 'Hide trains you can’t get to in time', 'chk'],
@@ -264,7 +253,7 @@
           };
           await draw();
           // keep fetching only while this board is on screen
-          const t = setInterval(() => { if (!el.isConnected) { clearInterval(t); clearInterval(el._scroll); return; } draw(); }, Math.max(45, +w.refresh || 60) * 1000);
+          const t = setInterval(() => { if (!el.isConnected) { clearInterval(t); stopScroll(el); return; } draw(); }, Math.max(45, +w.refresh || 60) * 1000);
           // re-fit if the screen is resized
           if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!el.isConnected) { ro.disconnect(); return; } if (el._rows) { sizeBoard(el, w); startScroll(el, w); } }); ro.observe(el); }
         },
@@ -290,6 +279,7 @@
 .tr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3em; }
 .tr-view { flex: 1 1 0; min-height: 0; overflow: hidden; position: relative; -webkit-mask-image: linear-gradient(180deg, #000 92%, transparent); mask-image: linear-gradient(180deg, #000 92%, transparent); }
 .tr-scroll { will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .tr-view { overflow-y: hidden; } }
 .tr-none { list-style: none; }
 .tr-list li { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 3.6em 5em; gap: .6em; align-items: center; padding: .45em .6em; border-radius: .4em; background: rgba(255,255,255,.07); }
 .tr-list li.tr-first { background: rgba(255,255,255,.14); font-size: 1.18em; }

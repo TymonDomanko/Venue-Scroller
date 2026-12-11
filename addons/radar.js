@@ -88,8 +88,8 @@ async function bomMapMount(el, w, ctx) {
   const baseURL = ctx.addonSettings('radar').baseUrl || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   const map = el.querySelector('.rdr-map'), pin = el.querySelector('.rdr-pin');
   const home = toMerc(lat, lon);
-  // view state lives only on screen: starts on the venue, + / − and the wheel zoom, dragging pans
-  const v = el._bomView || (el._bomView = { z: Math.min(12, Math.max(3, +w.bomMapZoom || 9)), x: home[0], y: home[1] });
+  // view state lives only on screen: starts on the venue, the wheel zooms, dragging pans
+  const v = el._bomView || (el._bomView = { z: Math.min(16, Math.max(3, +w.bomMapZoom || 9)), x: home[0], y: home[1] });
   let frames = [];
   const paint = () => {
     const W = el.clientWidth || 800, H = el.clientHeight || 450, res = 2 * MERC / (256 * 2 ** v.z);
@@ -102,7 +102,6 @@ async function bomMapMount(el, w, ctx) {
     // a frame whose tiles all fail to load (the newest is sometimes not ready yet) is skipped
     map.querySelectorAll('.rdr-f').forEach(l => { const im = [...l.querySelectorAll('img')]; l._bad = 0; im.forEach(i => i.addEventListener('error', () => { if (++l._bad >= im.length) { l.dataset.bad = 1; l.style.opacity = 0; } })); });
     if (pin) { pin.style.left = ((home[0] - v.x) / res + W / 2) + 'px'; pin.style.top = ((v.y - home[1]) / res + H / 2) + 'px'; }
-    const zl = el.querySelector('.rdr-zl'); if (zl) zl.textContent = v.z;
     kk = Math.min(kk, frames.length - 1); show();
   };
   let kk = 0, hold = 0;
@@ -124,10 +123,8 @@ async function bomMapMount(el, w, ctx) {
       if (!frames.length) say('No recent BoM radar frames.'); else { const m = el.querySelector('.rdr-msg'); if (m) m.remove(); }
     } catch (e) { if (!frames.length) say(e.message || String(e)); }
   };
-  // controls: + / − buttons, wheel, drag
-  const zoom = d => { const z = Math.min(12, Math.max(3, v.z + d)); if (z !== v.z) { v.z = z; paint(); } };
-  const ctl = el.querySelector('.rdr-zc');
-  if (ctl) { ctl.onclick = e => { const b = e.target.closest('[data-z]'); if (b) zoom(+b.dataset.z); e.stopPropagation(); }; ctl.onpointerdown = e => e.stopPropagation(); }
+  // controls: wheel zoom, drag to pan (no buttons)
+  const zoom = d => { const z = Math.min(16, Math.max(3, v.z + d)); if (z !== v.z) { v.z = z; paint(); } };
   let wheelAt = 0;
   el.onwheel = e => { e.preventDefault(); if (Date.now() - wheelAt > 250) { wheelAt = Date.now(); zoom(e.deltaY < 0 ? 1 : -1); } };
   let drag = null;
@@ -146,6 +143,8 @@ async function bomMapMount(el, w, ctx) {
   clearInterval(el._poll);
   el._poll = setInterval(() => { if (!el.isConnected) { clearInterval(el._poll); return; } load(); }, 5 * 60 * 1000);
 }
+
+const isFtp = w => w.source === 'BoM (own worker)', isMap = w => w.source === 'BoM map (experimental)', isBom = w => isFtp(w) || isMap(w), isRv = w => !isBom(w);
 
 VenueScroller.addon({
   id: 'radar',
@@ -168,25 +167,26 @@ VenueScroller.addon({
       label: 'Rain radar', uses: ['radar'],
       defaults: { w: 46, h: 23, source: 'RainViewer', bomRadar: 71, bomRange: '128 km', bomKey: '', bomZoom: 1, zoom: '7', frames: 6, speed: 0.7, opacity: 0.8, lat: '', lon: '', showTime: true, legend: true },
       fields: [
+        // the fifth item of a field says when to show it, so only the chosen source's options appear
         ['source', 'Radar source', 'sel', ['RainViewer', 'BoM (own worker)', 'BoM map (experimental)']],
-        ['bomRadar', 'BoM radar number (e.g. 71 = Sydney, Terrey Hills)', 'num'],
-        ['bomRange', 'BoM radar range', 'sel', ['64 km', '128 km', '256 km', '512 km']],
-        ['bomZoom', 'BoM zoom in (1 = whole radar, 2 = twice as close, up to 4)', 'num'],
-        ['bomMapZoom', 'Map zoom to start at (3 = most of Australia, 12 = street; the + and − buttons change it)', 'sel', ['3', '4', '5', '6', '7', '8', '9', '10', '11', '12']],
-        ['bomDim', 'Dim the base map so light rain shows', 'chk'],
-        ['bomKey', 'BoM radar key (same as the worker’s BOM_RADAR_KEY)', 'text'],
-        ['zoom', 'RainViewer zoom (7 is closest)', 'sel', ['5', '6', '7']],
+        ['bomRadar', 'BoM radar number (e.g. 71 = Sydney, Terrey Hills)', 'num', null, isFtp],
+        ['bomRange', 'BoM radar range', 'sel', ['64 km', '128 km', '256 km', '512 km'], isFtp],
+        ['bomZoom', 'BoM zoom in (1 = whole radar, 2 = twice as close, up to 4)', 'num', null, isFtp],
+        ['bomMapZoom', 'Map zoom (3 = most of Australia, 9 = suburb, 16 = street)', 'sel', ['3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16'], isMap],
+        ['bomDim', 'Dim the base map so light rain shows', 'chk', null, isMap],
+        ['bomKey', 'BoM radar key (same as the worker’s BOM_RADAR_KEY)', 'text', null, isBom],
+        ['zoom', 'RainViewer zoom (7 is closest)', 'sel', ['5', '6', '7'], isRv],
         ['frames', 'Frames in the loop (1–13)', 'num'],
         ['speed', 'Seconds per frame', 'num'],
         ['opacity', 'Radar opacity (0–1)', 'num'],
-        ['lat', 'Centre latitude (empty = venue)', 'text'],
-        ['lon', 'Centre longitude (empty = venue)', 'text'],
+        ['lat', 'Centre latitude (empty = venue)', 'text', null, w => !isFtp(w)],
+        ['lon', 'Centre longitude (empty = venue)', 'text', null, w => !isFtp(w)],
         ['showTime', 'Show radar time', 'chk'],
         ['legend', 'Show rain legend', 'chk']
       ],
       render(w, ctx) {
         if (w.source === 'BoM (own worker)') return bomShell(w, ctx, 'Loading BoM radar…');
-        if (w.source === 'BoM map (experimental)') return '<div class="rdr rdr-mapmode"><div class="rdr-map"></div><i class="rdr-pin"><b>' + ctx.esc(ctx.venue.name || '') + '</b></i><div class="rdr-zc"><button data-z="1">+</button><span class="rdr-zl"></span><button data-z="-1">−</button></div><div class="rdr-msg rdr-over">Loading BoM radar…</div>' +
+        if (w.source === 'BoM map (experimental)') return '<div class="rdr rdr-mapmode"><div class="rdr-map"></div><i class="rdr-pin"><b>' + ctx.esc(ctx.venue.name || '') + '</b></i><div class="rdr-msg rdr-over">Loading BoM radar…</div>' +
           (w.showTime ? '<span class="rdr-time"></span>' : '') +
           (w.legend ? '<span class="rdr-leg rdr-leg-bl"><b>Light</b><i style="background:linear-gradient(90deg,' + BOM_LEGEND.join(',') + ')"></i><b>Heavy</b></span>' : '') +
           '<span class="rdr-attr">Radar: Bureau of Meteorology · Map © OpenStreetMap contributors</span></div>';
@@ -255,7 +255,7 @@ VenueScroller.addon({
 .rdr-msg { display: grid; place-items: center; text-align: center; font-size: calc(var(--k) * 32px); color: #333; padding: 1em; }
 .rdr-map, .rdr-l { position: absolute; inset: 0; }
 .rdr-map { z-index: 0; overflow: hidden; }
-.rdr-mapmode .rdr-pin, .rdr-mapmode .rdr-time, .rdr-mapmode .rdr-leg, .rdr-mapmode .rdr-attr, .rdr-mapmode .rdr-zc, .rdr-mapmode .rdr-msg { z-index: 2; }
+.rdr-mapmode .rdr-pin, .rdr-mapmode .rdr-time, .rdr-mapmode .rdr-leg, .rdr-mapmode .rdr-attr, .rdr-mapmode .rdr-msg { z-index: 2; }
 .rdr-l img { position: absolute; display: block; max-width: none; }
 .rdr-f { transition: opacity .25s linear; image-rendering: auto; }
 .rdr-pin { position: absolute; left: 50%; top: 50%; width: calc(var(--k) * 22px); height: calc(var(--k) * 22px); margin: calc(var(--k) * -11px) 0 0 calc(var(--k) * -11px); border-radius: 50%; background: #ff4f00; border: calc(var(--k) * 4px) solid #fff; box-shadow: 0 0 0 calc(var(--k) * 2px) rgba(0,0,0,.35); }
@@ -263,9 +263,6 @@ VenueScroller.addon({
 .rdr-dim { filter: brightness(.45) saturate(.7); }
 .rdr-mapmode { touch-action: none; cursor: grab; user-select: none; }
 .rdr-pin b { position: absolute; left: calc(var(--k) * 30px); top: 50%; transform: translateY(-50%); white-space: nowrap; background: rgba(0,0,0,.72); color: #fff; font-style: normal; font-size: calc(var(--k) * 20px); font-weight: 800; line-height: 1.2; padding: .15em .5em; border-radius: calc(var(--k) * 8px); }
-.rdr-zc { position: absolute; right: calc(var(--k) * 16px); bottom: calc(var(--k) * 56px); display: flex; flex-direction: column; align-items: center; background: rgba(0,0,0,.72); color: #fff; border-radius: calc(var(--k) * 10px); overflow: hidden; }
-.rdr-zc button { all: unset; cursor: pointer; width: calc(var(--k) * 56px); height: calc(var(--k) * 56px); text-align: center; font-size: calc(var(--k) * 36px); font-weight: 800; }
-.rdr-zl { font-size: calc(var(--k) * 18px); opacity: .8; }
 .rdr-time { left: calc(var(--k) * 16px); top: calc(var(--k) * 16px); font-size: calc(var(--k) * 34px); font-weight: 800; }
 .rdr-leg { right: calc(var(--k) * 16px); top: calc(var(--k) * 16px); display: flex; align-items: center; gap: .5em; font-size: calc(var(--k) * 22px); }
 .rdr-leg-bl { right: auto; top: auto; left: calc(var(--k) * 16px); bottom: calc(var(--k) * 16px); }

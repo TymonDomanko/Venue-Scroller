@@ -64,7 +64,7 @@ The **Rain radar** widget and page show the last ~2 hours of rain radar as a loo
 
 - Source: [RainViewer](https://www.rainviewer.com/api.html). Its free service is for **personal and educational use only**, zooms to level 7 at most (about city level) and allows about 100 requests a minute per screen, which is why the loop defaults to 6 frames. It's credited on screen.
 - **BoM radar (sharper, own worker only)**: set *Radar source* to **BoM (own worker)**, the radar number (e.g. `71` = Sydney, Terrey Hills; find others at bom.gov.au/australia/radar) and the range (64, 128, 256 or 512 km). Your data worker fetches BoM's radar loop and map layers from BoM's anonymous FTP. BoM's free products are for personal or in-house use and not for commercial use, so the worker only serves them to setups carrying its **BoM radar key**: add a `BOM_RADAR_KEY` repository secret (any passphrase), re-run *Deploy data worker*, then enter the same key in the radar settings.
-- **BoM map (experimental)**: set *Radar source* to **BoM map (experimental)** for the zoomable, sharper radar behind BoM's own site and app, over an OpenStreetMap base, centred on the venue (or the radar's latitude/longitude) with a pin and legend. Zoom 3 (most of Australia) to 12 (street) with the + and − buttons, mouse wheel or touch, and drag to pan. The worker lists the frames (same **BoM radar key**); the screen loads the tiles straight from BoM. This isn't a published BoM feed and BoM can change or block it at any time; it follows the same personal / in-house use limit. The FTP source above stays as the fallback.
+- **BoM map (experimental)**: set *Radar source* to **BoM map (experimental)** for the zoomable, sharper radar behind BoM's own site and app, over an OpenStreetMap base, centred on the venue (or the radar's latitude/longitude) with a pin and legend. Pick the zoom in the widget settings (3 = most of Australia, 16 = street); the mouse wheel or touch also zooms and dragging pans. No on-screen buttons. The worker lists the frames (same **BoM radar key**); the screen loads the tiles straight from BoM. This isn't a published BoM feed and BoM can change or block it at any time; it follows the same personal / in-house use limit. The FTP source above stays as the fallback.
 - **BoM zoom in** (FTP source): scales the BoM image around its centre, 1 to 4 times.
 - RainViewer has no paid plan for this any more. Businesses wanting radar can run a RainViewer-compatible server such as LibreWXR and point the radar add-on at it (`addonSettings.radar.metaUrl`).
 
@@ -91,6 +91,8 @@ The board fetches only while it's on screen, at most once a minute per station, 
 ## Scheduling pages
 
 Each page can be set to show **only at certain times**: page settings → *When to show*. Pick days (none ticked = every day), a from/until time (overnight slots like 22:00–02:00 work), and an optional start and end date. Times use the venue's time zone. Pages outside their time are skipped, and if nothing is scheduled the screen says so and checks again every 30 seconds.
+
+Pages can also be hidden by the weather: page settings → *Weather rules* → *Only in certain weather*. Choose *all* or *any* of: raining now, chance of rain today, chance of rain in the next 3 hours, temperature at or above / at or below, UV index, and wind. Blank rules are ignored. It reads the same Open-Meteo feed as the weather page (refreshed every 10 minutes). If there's no weather data yet, the page shows rather than disappearing. Combines with the schedule: both must allow the page.
 
 ## The shared data worker
 

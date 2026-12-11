@@ -26,7 +26,8 @@ VenueScroller.addon({
       fields: [                 // the screen maker builds the settings panel from these
         ['station', 'Tide station', 'text'],
         ['size', 'Size (px)', 'num'],
-        ['color', 'Colour', 'color']
+        ['color', 'Colour', 'color'],
+        ['tz', 'Time zone', 'text', null, w => w.size > 20]   // optional 5th item: show this field only when it returns true
       ],
       uses: ['tides'],          // re-render when this data id changes
       render(w, ctx, page) { return '<div>…</div>'; },   // required: return HTML

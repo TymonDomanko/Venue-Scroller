@@ -70,14 +70,17 @@
   const WMO = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Cloudy', 45: 'Fog', 48: 'Fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains', 80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Snow showers', 95: 'Thunderstorms', 96: 'Thunderstorms with hail', 99: 'Thunderstorms with hail' };
   const compass = d => d == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(d / 22.5) % 16];
   async function loadWeather() {
-    const q = '/v1/forecast?latitude=' + cfg.lat + '&longitude=' + cfg.lon + '&timezone=auto&forecast_days=1&wind_speed_unit=kmh' +
+    const q = '/v1/forecast?latitude=' + cfg.lat + '&longitude=' + cfg.lon + '&timezone=auto&forecast_days=2&wind_speed_unit=kmh' +
       '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day,uv_index' +
-      '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&hourly=uv_index';
+      '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&hourly=uv_index,precipitation_probability';
     try {
       const j = await om('api', q), c = j.current || {}, dl = j.daily || {}, h = j.hourly || {};
       const off = (j.utc_offset_seconds || 0) * 1000, toUTC = t => new Date(Date.parse(t + 'Z') - off).toISOString();
       // sun protection window: the hours today when UV is forecast at 3 or more
-      const hrs = (h.time || []).map((t, k) => [t, h.uv_index[k]]).filter(x => x[1] >= 3);
+      const today = String(c.time || (h.time || [])[0] || '').slice(0, 10);
+      const hrs = (h.time || []).map((t, k) => [t, h.uv_index[k]]).filter(x => x[0].slice(0, 10) === today && x[1] >= 3);
+      // highest chance of rain over this hour and the next two (hourly list continues into tomorrow)
+      const from = (h.time || []).findIndex(t => t >= String(c.time || '').slice(0, 13) + ':00'), soon = from < 0 || !h.precipitation_probability ? [] : h.precipitation_probability.slice(from, from + 3).filter(x => x != null);
       live.wx = {
         temp: c.temperature_2m, temp_feels_like: c.apparent_temperature, humidity: c.relative_humidity_2m, precip: c.precipitation,
         wind: { speed_kilometre: c.wind_speed_10m != null ? Math.round(c.wind_speed_10m) : null, direction: compass(c.wind_direction_10m), deg: c.wind_direction_10m },
@@ -87,7 +90,7 @@
       live.day = {
         short_text: WMO[c.weather_code] || 'Current conditions', code: c.weather_code,
         temp_max: dl.temperature_2m_max ? Math.round(dl.temperature_2m_max[0]) : null, temp_min: dl.temperature_2m_min ? Math.round(dl.temperature_2m_min[0]) : null,
-        rain: { chance: dl.precipitation_probability_max ? dl.precipitation_probability_max[0] : null },
+        rain: { chance: dl.precipitation_probability_max ? dl.precipitation_probability_max[0] : null, soon: soon.length ? Math.max(...soon) : null },
         uv: { max_index: dl.uv_index_max ? Math.round(dl.uv_index_max[0]) : null, start_time: hrs.length ? toUTC(hrs[0][0]) : null, end_time: hrs.length ? new Date(Date.parse(toUTC(hrs[hrs.length - 1][0])) + 3600e3).toISOString() : null }
       };
       live.warn = [];

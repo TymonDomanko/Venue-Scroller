@@ -6,6 +6,8 @@ workers_dev = true
 preview_urls = false
 
 [vars]
+# Deputy install for /cw/crew (the token is a secret, set separately)
+DEPUTY_HOST = "carriageworks.au.deputy.com"
 DAILY_LIMIT = "5000"
 # Only let your copy of the site use this worker (comma separated). Empty = any site.
 ALLOWED_ORIGINS = "https://tymondomanko.github.io"

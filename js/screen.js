@@ -24,8 +24,39 @@
     if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 900); }
     dur = durOf(p); t0 = Date.now() - (resume || 0);
   }
+  // picture-in-picture and ticker take-overs: the loop keeps running and only that widget is overlaid
+  const ovs = {}; // key -> {el, st?, tx?}
+  const player = $('#player');
+  function syncOverlays() {
+    const want = {};
+    VS.overlays(S).forEach(o => { if (!(cur && cur._page.id === o.page.id)) want[o.mode + ':' + o.w.id] = o; });
+    Object.keys(ovs).forEach(k => { if (!want[k]) { ovs[k].el.remove(); delete ovs[k]; } });
+    Object.keys(want).forEach(k => {
+      const o = want[k], d = VS.widgets[o.w.type];
+      if (o.mode === 'pip' && !ovs[k]) {
+        const el = document.createElement('div'), st = document.createElement('div');
+        el.className = 'pip'; st.className = 'stage in'; el.appendChild(st); player.appendChild(el);
+        VS.draw(st, Object.assign({}, o.page, { widgets: [Object.assign({}, o.w, { x: 0, y: 0, w: VS.COLS, h: VS.ROWS, align: 'center' })] }));
+        ovs[k] = { el, st }; VS.fit(el, st);
+      } else if (o.mode === 'ticker') {
+        let text = ''; try { text = d && d.brief ? String(d.brief(o.w, VS.ctx()) || '') : ''; } catch (e) {}
+        if (!text) { if (ovs[k]) { ovs[k].el.remove(); delete ovs[k]; } return; }
+        if (!ovs[k]) {
+          const el = document.createElement('div'); el.className = 'tkr';
+          el.style.background = o.page.accent || '#ff4f00'; el.style.color = o.page.bg || '#000';
+          el.innerHTML = '<div class="tick"><div style="animation-duration:' + Math.max(12, Math.round(text.length * 0.25)) + 's"><span></span><span></span></div></div>';
+          player.appendChild(el); ovs[k] = { el, tx: '' };
+        }
+        if (ovs[k].tx !== text) { ovs[k].tx = text; el_spans(ovs[k].el).forEach(x => { x.textContent = text; }); }
+      }
+    });
+    const tk = Object.keys(ovs).some(k => k.startsWith('ticker:'));
+    Object.keys(ovs).forEach(k => { if (k.startsWith('pip:')) ovs[k].el.style.bottom = tk ? '12vh' : '3vh'; });
+  }
+  const el_spans = el => Array.from(el.querySelectorAll('span'));
   let holding = null;
   function frame() {
+    syncOverlays();
     // a countdown (or other widget) can take over: show its page and hold it there
     const tk = VS.takeover(S);
     if (tk) {
@@ -56,9 +87,9 @@
   if (pos) { const k = list.findIndex(p => p.id === pos.id); if (k >= 0) { n0 = k; if (Date.now() - pos.at < 60000) e0 = Math.min(pos.el, durOf(list[k]) - 1000); } }
   show(n0, e0);
   setInterval(frame, 200);
-  setInterval(() => { if (cur) VS.tick(cur); }, 1000);
-  VS.subscribe(id => { if (cur) VS.refreshData(cur, id); });
-  window.addEventListener('resize', () => { if (cur) VS.fit(box, cur); });
+  setInterval(() => { if (cur) VS.tick(cur); Object.values(ovs).forEach(o => o.st && VS.tick(o.st)); }, 1000);
+  VS.subscribe(id => { if (cur) VS.refreshData(cur, id); Object.values(ovs).forEach(o => o.st && VS.refreshData(o.st, id)); });
+  window.addEventListener('resize', () => { if (cur) VS.fit(box, cur); Object.values(ovs).forEach(o => o.st && VS.fit(o.el, o.st)); });
 
   // the controller saved in this browser: pick up the new setup straight away
   if (VS.chan) VS.chan.onmessage = async e => {

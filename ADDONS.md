@@ -33,7 +33,8 @@ VenueScroller.addon({
       render(w, ctx, page) { return '<div>…</div>'; },   // required: return HTML
       mount(el, w, ctx) {},     // optional: after the HTML is on the page
       tick(el, w, ctx) {},      // optional: every second while showing
-      takeover(w, ctx) { return false; }  // optional: return true to make the screen show this widget's page and hold it there
+      takeover(w, ctx) { return false; },  // optional: return true to make the screen show this widget's page and hold it there (and add a takeStyle select field to let users overlay instead)
+      brief(w, ctx) { return 'text'; }    // optional: one line of text, used when the user picks the Ticker take-over style
     }
   },
 

@@ -23,7 +23,6 @@
 
   let cfg = { proxy: '', lat: null, lon: null, key: '' };
   const live = { wx: null, day: null, warn: [], uv: null, aq: null, at: 0, errors: {} };
-  const subs = new Set();
 
   function url(kind, path) {
     const p = (cfg.proxy || '').replace(/\/+$/, '');
@@ -189,9 +188,7 @@
     ]);
     live.at = Date.now();
     try { localStorage.setItem('vs-live', JSON.stringify(live)); } catch (e) {}
-    emit();
   }
-  function emit() { subs.forEach(f => { try { f(live); } catch (e) { console.error(e); } }); }
 
   function configure(c) {
     let lat = c.lat, lon = c.lon;
@@ -524,5 +521,5 @@
     templates: { weather: { name: 'Weather & safety', make: W => [W('weather', 0, 0, 48, 27, { size: 36 })] } }
   });
 
-  window.LiveData = { configure, refresh, test, searchPlace, subscribe: f => subs.add(f), get: () => live, safety, DEFAULT_SAFETY, uvCat, geoDecode, tm };
+  window.LiveData = { test, searchPlace, get: () => live, safety, DEFAULT_SAFETY };
 })();

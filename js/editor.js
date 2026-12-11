@@ -245,7 +245,6 @@
     $('#pages').addEventListener('click', e => {
       const li = e.target.closest('li'); if (!li) return;
       const k = +li.dataset.k, a = e.target.dataset.a, P = S.pages;
-      if (e.target.dataset.w) { cur = k; sel = e.target.dataset.w; render(); return; }
       if (!a) { cur = k; sel = null; render(); return; }
       snapshot();
       if (a === 'up' && k > 0) { [P[k], P[k - 1]] = [P[k - 1], P[k]]; cur = k - 1; }

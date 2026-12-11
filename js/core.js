@@ -194,7 +194,6 @@
     const v = (cfg && cfg.venue) || {};
     const fmtTime = (d, secs, h24) => d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', second: secs ? '2-digit' : undefined, hour12: !h24, timeZone: tz(v) }).replace(/\s?([ap])\.?m\.?/i, (m, a) => ' ' + a.toLowerCase() + 'm');
     const fmtDate = (d, f) => d.toLocaleDateString('en-AU', f === 'short' ? { day: 'numeric', month: 'short', year: 'numeric', timeZone: tz(v) } : f === 'weekday' ? { weekday: 'long', timeZone: tz(v) } : { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz(v) });
-    const vars = {};
     const c = {
       api: API_VERSION, venue: v, settings: (cfg && cfg.settings) || {},
       sharedProxy: (window.VS_CONFIG && window.VS_CONFIG.sharedProxy) || '',
@@ -208,8 +207,6 @@
       addonSettings: id => { if (!cfg) return {}; cfg.addonSettings[id] = cfg.addonSettings[id] || {}; return cfg.addonSettings[id]; },
       // turn an image field value into a usable URL (only images that were added to the setup)
       asset: src => { const m = /^asset:(.+)$/.exec(src || ''); const a = m && cfg ? cfg.assets[m[1]] : null; const u = a ? a.data : ''; return /^data:image\//.test(u) ? u : ''; },
-      // add-ons can add {placeholders} for text widgets
-      addVar: (name, fn) => { vars[name] = fn; },
       fill(str) {
         const now = new Date();
         const base = { name: v.name, address: v.address, city: v.city, phone: v.phone, website: v.website, wifi: v.wifiName, password: v.wifiPass, date: fmtDate(now, 'long'), time: fmtTime(now) };
@@ -339,7 +336,7 @@
   function refreshData(stage, id) {
     const c = ctx(); let any = false;
     each(stage, (el, w, d) => {
-      if (!(d.uses || []).includes(id)) return;
+      if (!(typeof d.uses === 'function' ? d.uses(w) : d.uses || []).includes(id)) return;
       el.parentElement.innerHTML = inner(w, stage._page, c); any = true;
       const nel = stage.querySelector('[data-id="' + w.id + '"]'); if (d.mount && nel) try { d.mount(nel.firstElementChild || nel, w, c); } catch (e) {}
     });

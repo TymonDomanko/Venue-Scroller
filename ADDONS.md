@@ -29,10 +29,11 @@ VenueScroller.addon({
         ['color', 'Colour', 'color'],
         ['tz', 'Time zone', 'text', null, w => w.size > 20]   // optional 5th item: show this field only when it returns true
       ],
-      uses: ['tides'],          // re-render when this data id changes
+      uses: ['tides'],          // re-render when this data id changes (or a function w => ['tides'] to decide per widget)
       render(w, ctx, page) { return '<div>…</div>'; },   // required: return HTML
       mount(el, w, ctx) {},     // optional: after the HTML is on the page
-      tick(el, w, ctx) {}       // optional: every second while showing
+      tick(el, w, ctx) {},      // optional: every second while showing
+      takeover(w, ctx) { return false; }  // optional: return true to make the screen show this widget's page and hold it there
     }
   },
 
@@ -85,6 +86,7 @@ Pages fill whatever display they're on. Design as if the screen were 1920×1080,
 | `ctx.data(id)` | latest value from a data add-on, e.g. `ctx.data('weather')` |
 | `ctx.addonSettings(id)` | a settings object for your add-on, saved with the setup and in backups |
 | `ctx.asset(src)` | URL for an uploaded image |
+| `ctx.setData(id, value)` | publish shared data from code that isn't a data provider |
 | `ctx.proxy` | the data worker in use (the venue's own, else the shared one). It only forwards the sources it allows |
 | `ctx.api` | API version (currently `1`) |
 

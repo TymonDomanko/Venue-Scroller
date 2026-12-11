@@ -1,15 +1,14 @@
-/* Built-in add-on: Rain radar.
-   Two sources:
-   - RainViewer (default, free for personal/educational use, zoom ≤ 7).
-   - BoM radar (sharper: 64–512 km loops from BoM's radar network), fetched by your own data worker
-     from BoM's anonymous FTP. BoM's free radar is for personal or in-house use only, so the worker
-     serves it only to setups that carry its BOM_RADAR_KEY.
-
-   Animated rain radar for the last ~2 hours from RainViewer, over an OpenStreetMap base map.
-   RainViewer's free service is for personal and educational use, zooms to level 7 at most and
-   allows about 100 requests a minute per screen; it must be credited on screen.
-   A self-hosted RainViewer-compatible server (e.g. LibreWXR) can be used instead under the
-   radar settings. */
+/* Built-in add-on: Rain radar. Animated rain radar for the last ~2 hours. Three sources:
+   - RainViewer (default), over an OpenStreetMap base map. Free for personal and educational use,
+     zooms to level 7 at most, allows about 100 requests a minute per screen, and must be credited
+     on screen. A self-hosted RainViewer-compatible server (e.g. LibreWXR) can be used instead under
+     the radar settings (addon settings `metaUrl` and `baseUrl`).
+   - BoM (own worker): BoM's radar loops (64–512 km), fetched by your own data worker from BoM's
+     anonymous FTP.
+   - BoM map (experimental): the zoomable tiled radar behind BoM's own site, over OpenStreetMap.
+     The worker only lists the frames; the browser loads the tiles from BoM.
+   BoM's free radar is for personal or in-house use only, so the worker serves both BoM sources only
+   to setups that carry its BOM_RADAR_KEY. */
 // ---------------- BoM radar (through your own worker) ----------------
 const BOM_LEGEND = ['#f5f5ff', '#b4b4ff', '#7878ff', '#1414ff', '#00d8c3', '#009690', '#006666', '#ffff00', '#ffc800', '#ff9600', '#ff6400', '#ff0000', '#c80000', '#780000', '#280000'];
 const bomCache = {}; // id -> { at, frames }
@@ -124,12 +123,15 @@ async function bomMapMount(el, w, ctx) {
     } catch (e) { if (!frames.length) say(e.message || String(e)); }
   };
   // controls: wheel zoom, drag to pan (no buttons)
-  const zoom = d => { const z = Math.min(16, Math.max(3, v.z + d)); if (z !== v.z) { v.z = z; paint(); } };
+  // repaint at most once per animation frame, so dragging doesn't rebuild every tile on each pointer event
+  let raf = 0;
+  const repaint = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (el.isConnected) paint(); }); };
+  const zoom = d => { const z = Math.min(16, Math.max(3, v.z + d)); if (z !== v.z) { v.z = z; repaint(); } };
   let wheelAt = 0;
   el.onwheel = e => { e.preventDefault(); if (Date.now() - wheelAt > 250) { wheelAt = Date.now(); zoom(e.deltaY < 0 ? 1 : -1); } };
   let drag = null;
   el.onpointerdown = e => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y }; el.setPointerCapture(e.pointerId); };
-  el.onpointermove = e => { if (!drag) return; const res = 2 * MERC / (256 * 2 ** v.z); v.x = drag.vx - (e.clientX - drag.x) * res; v.y = drag.vy + (e.clientY - drag.y) * res; paint(); };
+  el.onpointermove = e => { if (!drag) return; const res = 2 * MERC / (256 * 2 ** v.z); v.x = drag.vx - (e.clientX - drag.x) * res; v.y = drag.vy + (e.clientY - drag.y) * res; repaint(); };
   el.onpointerup = el.onpointercancel = () => { drag = null; };
   await load();
   clearInterval(el._loop);
@@ -164,8 +166,10 @@ VenueScroller.addon({
 
   widgets: {
     radar: {
-      label: 'Rain radar', uses: ['radar'],
-      defaults: { w: 46, h: 23, source: 'RainViewer', bomRadar: 71, bomRange: '128 km', bomKey: '', bomZoom: 1, zoom: '7', frames: 6, speed: 0.7, opacity: 0.8, lat: '', lon: '', showTime: true, legend: true },
+      label: 'Rain radar',
+      // only the RainViewer source reads the shared 'radar' data, so BoM widgets aren't redrawn (and their frames and map position lost) when it refreshes
+      uses: w => isBom(w) ? [] : ['radar'],
+      defaults: { w: 46, h: 23, source: 'RainViewer', bomRadar: 71, bomRange: '128 km', bomKey: '', bomZoom: 1, bomMapZoom: '9', bomDim: false, zoom: '7', frames: 6, speed: 0.7, opacity: 0.8, lat: '', lon: '', showTime: true, legend: true },
       fields: [
         // the fifth item of a field says when to show it, so only the chosen source's options appear
         ['source', 'Radar source', 'sel', ['RainViewer', 'BoM (own worker)', 'BoM map (experimental)']],
@@ -176,7 +180,7 @@ VenueScroller.addon({
         ['bomDim', 'Dim the base map so light rain shows', 'chk', null, isMap],
         ['bomKey', 'BoM radar key (same as the worker’s BOM_RADAR_KEY)', 'text', null, isBom],
         ['zoom', 'RainViewer zoom (7 is closest)', 'sel', ['5', '6', '7'], isRv],
-        ['frames', 'Frames in the loop (1–13)', 'num'],
+        ['frames', 'Frames in the loop (RainViewer up to 13, BoM up to 9–10)', 'num'],
         ['speed', 'Seconds per frame', 'num'],
         ['opacity', 'Radar opacity (0–1)', 'num'],
         ['lat', 'Centre latitude (empty = venue)', 'text', null, w => !isFtp(w)],

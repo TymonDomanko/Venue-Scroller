@@ -96,13 +96,13 @@ Pages can also be hidden by the weather: page settings → *Weather rules* → *
 
 ## The shared data worker
 
-One small Cloudflare Worker (`proxy/worker.js`) serves every venue's **measured** UV and air quality. It's optional: without it, those come from Open-Meteo's models. Weather and radar never use it.
+One small Cloudflare Worker (`proxy/worker.js`) serves data that browsers can't fetch directly: every venue's **measured** UV and air quality, train departures, the optional BoM radar, and the Carriageworks What's On feed. It's optional: without it, UV and air quality come from Open-Meteo's models. Weather and the default RainViewer radar never use it.
 
-- It only forwards ARPANSA UV, the NSW air-quality API and two Transport for NSW endpoints (departures and station search, with the key added). Any other address gets a 404.
-- **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. Only requests that go on to the source count; answers served from the worker's own cache are free, so the real number of screens it can serve is higher than the figures below. `/status` shows today's count.
+- **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. `/status` shows today's count.
+- **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. Only requests that go on to the source count; answers served from the worker's own cache are free, so the real number of screens it can serve is higher than the figures below. `/status` shows today's count. `/status` shows today's count.
 - `ALLOWED_ORIGINS` stops other websites using it. Responses are cached for 5 minutes, and an optional rate limit allows 60 requests a minute per screen.
 
-**Requests per screen**: about 2 every 10 minutes (UV + air quality), so **~290 a day** for a screen running 24 hours, whatever pages it shows. The 5,000 a day limit covers about **17 screens** running all day (more if screens are switched off overnight). An open screen maker adds the same while it's open. Raise `DAILY_LIMIT` in `proxy/wrangler.toml` if you need more; Cloudflare's free plan allows 100,000.
+**Requests per screen**: about 2 every 10 minutes (UV + air quality), so **~290 a day** for a screen running 24 hours, whatever pages it shows. Pages that use train departures, BoM radar or the Carriageworks events add to that while they're on screen. The 5,000 a day limit covers about **17 screens** running all day (more if screens are switched off overnight). An open screen maker adds the same while it's open. Raise `DAILY_LIMIT` in `proxy/wrangler.toml` if you need more; Cloudflare's free plan allows 100,000.
 
 ### Deploy it (once, by the site owner)
 
@@ -113,6 +113,7 @@ One small Cloudflare Worker (`proxy/worker.js`) serves every venue's **measured*
 | `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard → My Profile → API Tokens → Create Token → *Edit Cloudflare Workers* template |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → Account ID |
 | `TFNSW_API_KEY` | Transport for NSW Open Data Hub (for train departures) |
+| `BOM_RADAR_KEY` | Optional. Any passphrase; switches on the BoM radar sources (see Rain radar above) |
 
 Then go to the Actions tab → **Deploy data worker** → **Run workflow**. It creates the request counter, uploads the TfNSW key as a worker secret, deploys, and writes the worker's address into `js/config.js` for you. After that it redeploys automatically whenever `proxy/` changes.
 

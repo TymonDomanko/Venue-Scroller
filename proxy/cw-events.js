@@ -7,7 +7,7 @@ const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8,
 const DAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
 const pad = n => String(n).padStart(2, '0');
 const iso = (y, m, d) => y + '-' + pad(m) + '-' + pad(d);
-const text = s => String(s || '').replace(/<[^>]*>/g, ' ').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16))).replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;|&rsquo;|&#8217;/g, '’').replace(/&#8211;|&ndash;/g, '–').replace(/&quot;|&#8220;|&#8221;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+const text = s => String(s || '').replace(/<[^>]*>/g, ' ').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16))).replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&rsquo;/g, '’').replace(/&ndash;/g, '–').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
 const mon = s => MONTHS[String(s || '').slice(0, 3).toLowerCase()] || 0;
 
 // "9-12 Dec 2026", "5 Dec 2026 - 9 Jan 2027", "22 Dec 2026", "5 Dec - 9 Jan 2027", "Every Saturday"
@@ -119,7 +119,8 @@ const FORM_HEADERS = { 'Content-Type': 'application/x-www-form-urlencoded; chars
 const sydneyToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date());
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
-// Fetch the listing (up to 4 pages of 18), then session times for events happening soon.
+// Fetch the listing (up to 4 pages of 18), then the page of each event starting within `days` (default 14) for session times.
+// opts.maxPages caps how many of those event pages are fetched (not listing pages).
 export async function loadEvents(fetchFn = fetch, opts = {}) {
   const today = opts.today || sydneyToday(), horizon = addDays(today, opts.days || 14), maxPages = opts.maxPages || 15;
   let events = [];
@@ -137,7 +138,6 @@ export async function loadEvents(fetchFn = fetch, opts = {}) {
   const running = e => e.start && e.start <= horizon && e.end >= today;
   const finite = events.filter(e => running(e) && (Date.parse(e.end) - Date.parse(e.start)) / 864e5 <= 60).sort((a, b) => a.start < b.start ? -1 : 1).slice(0, maxPages);
   const long = events.filter(e => running(e) && (Date.parse(e.end) - Date.parse(e.start)) / 864e5 > 60).slice(0, 4);
-  const horizonEnd = addDays(today, 14);
   await Promise.all(finite.concat(long).map(async e => {
     try {
       const r = await fetchFn(e.url, { headers: { 'User-Agent': 'VenueScroller-data-worker', Accept: 'text/html' } });
@@ -149,7 +149,7 @@ export async function loadEvents(fetchFn = fetch, opts = {}) {
       const link = findHoursLink(html);
       if (!link) return;
       const hr = await fetchFn(link, { headers: { 'User-Agent': 'VenueScroller-data-worker', Accept: 'text/html' } });
-      if (hr.ok) e.hours = parseHoursPage(await hr.text()).filter(h => h.date >= today && h.date <= horizonEnd);
+      if (hr.ok) e.hours = parseHoursPage(await hr.text()).filter(h => h.date >= today && h.date <= horizon);
     } catch (err) { /* keep the event without times */ }
   }));
   return { fetched: new Date().toISOString(), today, events };

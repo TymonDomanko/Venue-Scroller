@@ -24,7 +24,14 @@ function tcp(host, port) {
   });
 }
 
-const memo = new Map(); // tiny 5-minute cache
+const memo = new Map(); // tiny 5-minute cache, trimmed so radar images can't pile up
+const MEMO_MAX = 200;
+function remember(key, v) {
+  const cutoff = Date.now() - 300000;
+  for (const [k, e] of memo) if (e.at < cutoff) memo.delete(k);
+  while (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value);
+  memo.set(key, v);
+}
 const PORT = process.env.PORT || 8787;
 
 http.createServer(async (req, res) => {
@@ -43,7 +50,7 @@ http.createServer(async (req, res) => {
       const env = { DAILY_LIMIT: process.env.DAILY_LIMIT, ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS, TFNSW_API_KEY: process.env.TFNSW_API_KEY, BOM_RADAR_KEY: process.env.BOM_RADAR_KEY, __tcp: tcp, __ftpHost: process.env.FTP_TEST_HOST, __ftpPort: process.env.FTP_TEST_PORT };
       const r = await handle(new Request(url, { method: req.method, headers: reqHeaders, body: req.method === 'POST' ? body : undefined }), env, null);
       status = r.status; headers = Object.fromEntries(r.headers); data = Buffer.from(await r.arrayBuffer());
-      if (status === 200 && req.method !== 'OPTIONS') memo.set(key, { at: Date.now(), status, headers, data });
+      if (status === 200 && req.method !== 'OPTIONS' && !noCache) remember(key, { at: Date.now(), status, headers, data });
     }
     res.writeHead(status, headers); res.end(data);
   } catch (e) {

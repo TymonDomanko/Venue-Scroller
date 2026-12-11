@@ -26,18 +26,18 @@
   async function findStations(ctx, q) {
     const j = await tf(ctx, 'stop_finder?outputFormat=rapidJSON&type_sf=stop&coordOutputFormat=EPSG%3A4326&TfNSWSF=true&version=10.2.1.42&name_sf=' + encodeURIComponent(q));
     return (j.locations || []).filter(l => l.type === 'stop' || l.type === 'platform')
-      .map(l => ({ id: l.id, name: l.disassembledName || l.name, full: l.name, trains: (l.productClasses || []).some(c => c === 1 || c === 2), best: !!l.isBest, quality: l.matchQuality || 0 }))
+      .map(l => ({ id: l.id, name: l.disassembledName || l.name, full: l.name, coord: Array.isArray(l.coord) ? l.coord : null, trains: (l.productClasses || []).some(c => c === 1 || c === 2), best: !!l.isBest, quality: l.matchQuality || 0 }))
       .sort((a, b) => (b.trains - a.trains) || (b.best - a.best) || (b.quality - a.quality));
   }
   async function resolve(ctx, station) {
     const s = String(station || '').trim();
     if (!s) throw new Error('Set a station in the board settings.');
-    if (/^\d{5,}$/.test(s)) return { id: s, name: '' };
+    if (/^\d{5,}$/.test(s)) return (ids[s] = ids[s] || { id: s, name: '', coord: null });
     if (ids[s]) return ids[s];
     const list = await findStations(ctx, s);
     const hit = list.find(x => x.trains) || list[0];
     if (!hit) throw new Error('No station found for “' + s + '”.');
-    return (ids[s] = { id: hit.id, name: hit.name });
+    return (ids[s] = { id: hit.id, name: hit.name, coord: hit.coord });
   }
   const EXCL = metro => '&excludedMeans=checkbox' + [4, 5, 7, 9, 11].concat(metro ? [] : [2]).map(m => '&exclMOT_' + m + '=1').join('');
   async function load(ctx, w) {
@@ -60,37 +60,69 @@
           live: !!e.isRealtimeControlled, cancelled: !!(e.properties && /cancel/i.test(e.properties.RealtimeTripStatus || ''))
         };
       }).filter(d => d.planned);
-      if (!st.name && j.locations && j.locations[0]) st.name = j.locations[0].disassembledName || j.locations[0].name;
+      const l0 = j.locations && j.locations[0];
+      if (l0 && !st.name) st.name = l0.disassembledName || l0.name;
+      if (l0 && !st.coord && Array.isArray(l0.coord)) st.coord = l0.coord;
       c.at = Date.now(); c.err = null;
     } catch (e) { c.err = e.message || String(e); c.at = Date.now() - 30000; }
     finally { c.loading = false; }
     return { key, st };
   }
 
+  // ---- travel time to the station ----
+  // set minutes, or estimate the walk from the venue's location: straight-line distance × 1.3 for streets, at 4.8 km/h
+  function travel(w, ctx) {
+    const set = +w.travel;
+    if (set > 0) return { min: Math.round(set), how: 'set' };
+    if (!w.autoWalk) return null;
+    const st = ids[String(w.station || '').trim()], v = ctx.venue;
+    if (!st || !st.coord || v.lat == null || v.lat === '' || v.lon == null) return null;
+    const [la, lo] = st.coord, R = 6371, t = Math.PI / 180;
+    const a = Math.sin((la - v.lat) * t / 2) ** 2 + Math.cos(v.lat * t) * Math.cos(la * t) * Math.sin((lo - v.lon) * t / 2) ** 2;
+    const km = 2 * R * Math.asin(Math.sqrt(a)) * 1.3;
+    return { min: Math.max(1, Math.round(km / 4.8 * 60)), how: 'walk', km };
+  }
+
   // ---- drawing ----
   const mins = d => Math.round((Date.parse(d.est || d.planned) - Date.now()) / 60000);
   const late = d => d.est ? Math.round((Date.parse(d.est) - Date.parse(d.planned)) / 60000) : 0;
   function rows(w, ctx, list) {
-    const esc = ctx.esc;
+    const esc = ctx.esc, tt = travel(w, ctx), need = tt ? tt.min : 0;
     const lines = String(w.lines || '').toUpperCase().split(/[\s,]+/).filter(Boolean);
     const plats = String(w.platforms || '').split(/[\s,]+/).filter(Boolean);
-    const up = list.filter(d => mins(d) >= 0 && (!lines.length || lines.includes(d.line.toUpperCase())) && (!plats.length || plats.includes(String(d.plat))))
-      .sort((a, b) => Date.parse(a.est || a.planned) - Date.parse(b.est || b.planned)).slice(0, Math.max(1, Math.min(12, +w.rows || 6)));
-    if (!up.length) return '<div class="tr-none">No trains in the next while.</div>';
-    return up.map((d, i) => {
-      const m = mins(d), lt = late(d);
+    const at = d => Date.parse(d.est || d.planned);
+    let up = list.filter(d => mins(d) >= 0 && (!lines.length || lines.includes(d.line.toUpperCase())) && (!plats.length || plats.includes(String(d.plat))))
+      .sort((a, b) => at(a) - at(b));
+    // trains you can't get to in time
+    const catchable = d => !need || mins(d) >= need;
+    if (need && w.hideMissed !== false) up = up.filter(catchable);
+    // one row per line + destination, with the train after it on the same line and destination
+    let shown = up;
+    if (w.following !== false) {
+      const seen = new Map();
+      for (const d of up) { const k = d.line + '|' + d.dest; if (!seen.has(k)) seen.set(k, { d, next: null }); else if (!seen.get(k).next) seen.get(k).next = d; }
+      shown = [...seen.values()].map(g => Object.assign({}, g.d, { next: g.next }));
+    }
+    shown = shown.slice(0, Math.max(1, Math.min(12, +w.rows || 6)));
+    if (!shown.length) return '<div class="tr-none">' + (need ? 'No trains you can make in the next while.' : 'No trains in the next while.') + '</div>';
+    return shown.map((d, i) => {
+      const m = mins(d), lt = late(d), ok = catchable(d);
       const when = d.cancelled ? '<b class="tr-can">Cancelled</b>' : m <= 0 ? '<b>Now</b>' : '<b>' + m + '<small> min</small></b>';
-      return '<li class="' + (i === 0 ? 'tr-first' : '') + (d.cancelled ? ' tr-x' : '') + '">' +
+      const then = d.next ? '<span class="tr-then">then ' + (mins(d.next) <= 0 ? 'now' : mins(d.next) + ' min') + '</span>' : '';
+      const leave = need && !d.cancelled ? (ok ? (m - need <= 0 ? '<em class="tr-go">Leave now</em>' : '<em class="tr-lv">Leave in ' + (m - need) + ' min</em>') : '<em class="tr-miss">Too late to catch</em>') : '';
+      return '<li class="' + (i === 0 ? 'tr-first' : '') + (d.cancelled ? ' tr-x' : '') + (ok ? '' : ' tr-x') + '">' +
         '<span class="tr-line" style="background:' + lineColour(d.line) + '">' + esc(d.line) + '</span>' +
-        '<span class="tr-dest"><b>' + esc(d.dest) + '</b><small>' + esc(ctx.fmtTime(new Date(d.planned))) +
-          (lt >= 1 ? ' · <em>' + lt + ' min late</em>' : '') + (d.live ? '' : ' · timetabled') + (i === 0 && d.lineName ? ' · ' + esc(d.lineName.replace(/^\S+\s*/, '')) : '') + '</small></span>' +
+        '<span class="tr-dest"><b>' + esc(d.dest) + '</b><small>' + (leave ? leave + ' · ' : '') + esc(ctx.fmtTime(new Date(d.planned))) +
+          (lt >= 1 ? ' · <em>' + lt + ' min late</em>' : '') + (d.live ? '' : ' · timetabled') + (i === 0 && d.lineName && !leave ? ' · ' + esc(d.lineName.replace(/^\S+\s*/, '')) : '') + '</small></span>' +
         '<span class="tr-plat">' + (d.plat ? '<small>Platform</small><b>' + esc(d.plat) + '</b>' : '') + '</span>' +
-        '<span class="tr-when">' + when + '</span></li>';
+        '<span class="tr-when">' + when + then + '</span></li>';
     }).join('');
   }
   function boardHTML(w, ctx, body, name, note) {
     const esc = ctx.esc;
-    return '<div class="tr-head"><span class="tr-t">' + glyph + '</span><div><span class="tr-k">' + esc(w.title || 'Trains from') + '</span><b>' + esc(name || w.station || 'Station') + '</b></div>' +
+    const tt = travel(w, ctx);
+    const tnote = tt ? '<span class="tr-walk">' + (tt.how === 'walk' ? 'About ' + tt.min + ' min walk to the station' : tt.min + ' min to the station') + '</span>' : '';
+    return '<div class="tr-head"><span class="tr-t">' + glyph + '</span><div><span class="tr-k">' + esc(w.title || 'Trains from') + '</span><b>' + esc(name || w.station || 'Station') + '</b>' + tnote + '</div>' +
       '<span class="tr-clock" data-clock>' + esc(ctx.fmtTime(new Date())) + '</span></div>' +
       '<ol class="tr-list">' + body + '</ol>' +
       '<div class="tr-f">' + (note ? esc(note) + ' · ' : '') + 'Data: Transport for NSW (CC BY 4.0)</div>';
@@ -114,11 +146,15 @@
     widgets: {
       trains: {
         label: 'Train departures',
-        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', rows: 6, lines: '', platforms: '', metro: false, refresh: 60, size: 34 },
+        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', rows: 6, following: true, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, refresh: 60, size: 34 },
         fields: [
           ['station', 'Station (name or stop ID)', 'text'],
           ['title', 'Heading', 'text'],
-          ['rows', 'Number of trains (1–12)', 'num'],
+          ['rows', 'Number of rows (1–12)', 'num'],
+          ['following', 'Show the following train on the same line', 'chk'],
+          ['travel', 'Travel time to the station (minutes, 0 = off)', 'num'],
+          ['autoWalk', 'Or estimate the walk from the venue location', 'chk'],
+          ['hideMissed', 'Hide trains you can’t get to in time', 'chk'],
           ['lines', 'Only these lines (e.g. T4, T8; empty = all)', 'text'],
           ['platforms', 'Only these platforms (e.g. 1, 2; empty = all)', 'text'],
           ['metro', 'Include Sydney Metro', 'chk'],
@@ -157,7 +193,7 @@
 .tr-head b { font-size: 1.6em; line-height: 1.05; }
 .tr-clock { margin-left: auto; font-size: 1.4em; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3em; }
-.tr-list li { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 3.6em 4.4em; gap: .6em; align-items: center; padding: .45em .6em; border-radius: .4em; background: rgba(255,255,255,.07); }
+.tr-list li { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 3.6em 5em; gap: .6em; align-items: center; padding: .45em .6em; border-radius: .4em; background: rgba(255,255,255,.07); }
 .tr-list li.tr-first { background: rgba(255,255,255,.14); font-size: 1.18em; }
 .tr-list li.tr-x { opacity: .55; }
 .tr-list li.tr-x .tr-dest b { text-decoration: line-through; }
@@ -170,7 +206,13 @@
 .tr-plat small { font-size: .45em; opacity: .7; }
 .tr-plat b { font-size: 1.2em; }
 .tr-when { text-align: right; }
-.tr-when b { font-size: 1.25em; font-variant-numeric: tabular-nums; color: #ffd24d; }
+.tr-when { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; }
+.tr-when b { font-size: 1.25em; font-variant-numeric: tabular-nums; color: #ffd24d; white-space: nowrap; }
+.tr-then { font-size: .5em; opacity: .8; white-space: nowrap; margin-top: .15em; }
+.tr-walk { font-size: .55em; opacity: .8; margin-top: .15em; }
+.tr-dest .tr-go { color: #7dff9a; }
+.tr-dest .tr-lv { color: #9fd3ff; }
+.tr-dest .tr-miss { color: #ff9d8f; }
 .tr-when small { font-size: .5em; color: #fff; opacity: .8; }
 .tr-can { color: #ff7a6b !important; font-size: .8em !important; }
 .tr-none { padding: 1em; text-align: center; opacity: .8; }

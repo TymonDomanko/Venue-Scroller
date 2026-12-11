@@ -36,13 +36,15 @@ ADDONS.md           add-on author guide (public API)
 - **Shared data worker**: forwards only ARPANSA UV, NSW air quality and two TfNSW endpoints (`departure_mon`, `stop_finder`, key added server-side). `DAILY_LIMIT` = **5000** (user's choice), `ALLOWED_ORIGINS` = the GitHub Pages origin, KV counter, rate limit, `/status`.
 - **Trains board**: default Rows = *Every train*; the following train is shown as "then N min" only when it's on the **exact same route** (TfNSW `transportation.id` + destination) instead of listing it twice. Nothing pinned; extra rows scroll upwards at a constant speed in a seamless loop with a one-row gap after the last train (Web Animations API; position kept across refreshes). Asks TfNSW for `limit=150` departures (default would be 40); "Show trains up to N minutes ahead" (default 120). Travel-time option (set minutes or estimated walk) → "Leave now / Leave in N min", hides trains you can't make. Test station: **Redfern**.
 
+- **Wi-Fi card** options: network type (WPA / open → `T:nopass`), hidden network (`H:true`), hide password on screen. QR library is bundled at `js/qrcode.min.js` (qrcodejs 1.0.0, MIT; licence in `js/qrcode.LICENSE.txt`), no CDN.
+
 ## Still to do / unverified
 
 1. ~~Deploy the worker~~ **Done (11 Dec 2026).** Live at `https://venue-scroller-data.tdomanko.workers.dev` (set in `js/config.js`), KV counter `COUNTER` created, `TFNSW_API_KEY` secret set. The Action redeploys on changes to `proxy/`. Not yet confirmed from a browser: `/status` and real Redfern departures.
 2. ~~Enable GitHub Pages~~ **Done**: pages builds are running.
 3. **Nothing has been tested against live APIs** (the dev sandbox couldn't reach them). Check with real data: Open-Meteo forecast/air-quality fields, ARPANSA XML parsing (`location[id]`, `index`, `status`), NSW AQ `get_Observations` body/fields, RainViewer tiles, and especially TfNSW `departure_mon` at Redfern (platform parsing from `location.disassembledName`, `transportation.id` direction letter H/R, `isRealtimeControlled`, cancellations via `properties.RealtimeTripStatus`).
 4. Line colours for T6 and regional lines (BMT, CCN, SCO, SHL, HUN) in `addons/trains.js` are approximate — confirm against Sydney Trains.
-5. Offered but not built: Wi-Fi card options (open/hidden network, hide password, bundle the QR library so it works offline); direction ("city-bound") filter for trains; more venue screens (emergency info, wayfinding, room board, photo slideshow, now/next).
+5. Offered but not built: direction ("city-bound") filter for trains; more venue screens (emergency info, wayfinding, room board, photo slideshow, now/next).
 6. Train page loop can outlast the page time; suggest a ×3 multiplier or consider auto-extending the page.
 
 ## Testing approach used so far

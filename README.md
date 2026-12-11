@@ -19,7 +19,7 @@ Set one **standard page time** (for example 12 s). Each page has a **multiplier*
 
 ## Widgets
 
-Text · Clock · Date · Venue info · **Weather & safety** · Wi-Fi card (with join QR code) · QR code · Image · Countdown · Schedule list · Ticker · Panel
+Text · Clock · Date · Venue info · **Weather & safety** · Wi-Fi card (join QR code; open or hidden network, optionally hide the password; the QR library is bundled so it works offline) · QR code · Image · Countdown · Schedule list · Ticker · Panel
 
 Text, tickers and QR codes can use venue data that is filled in live:
 `{name}` `{address}` `{city}` `{phone}` `{website}` `{wifi}` `{password}` `{date}` `{time}` `{temp}`

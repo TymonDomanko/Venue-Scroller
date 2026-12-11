@@ -1,0 +1,92 @@
+# Deploys the shared data worker (proxy/) to Cloudflare whenever it changes, or on demand.
+#
+# One-off setup — in this repo: Settings → Secrets and variables → Actions → New repository secret:
+#   CLOUDFLARE_API_TOKEN    Cloudflare dashboard → My Profile → API Tokens → Create Token →
+#                           "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID   Cloudflare dashboard → Workers & Pages → Account ID (right-hand side)
+#   TFNSW_API_KEY           your Transport for NSW Open Data key (for train departures; optional)
+# Then: Actions tab → "Deploy data worker" → Run workflow.
+#
+# The first successful deploy writes the worker's address into js/config.js and commits it,
+# so every screen starts using it.
+
+name: Deploy data worker
+
+on:
+  push:
+    branches: [main]
+    paths: ['proxy/**', '.github/workflows/deploy-worker.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets are set
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TFNSW: ${{ secrets.TFNSW_API_KEY }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of this file)."
+            exit 1
+          fi
+          if [ -z "$TFNSW" ]; then echo "::warning::No TFNSW_API_KEY secret, so train departures won't work until you add one and re-run."; fi
+
+      - name: Shared request counter (creates it on first run)
+        continue-on-error: true
+        working-directory: proxy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm i -g wrangler@4 >/dev/null 2>&1
+          ID=$(wrangler kv namespace list 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const l=JSON.parse(s.slice(s.indexOf('[')));const n=l.find(x=>/venue-scroller-counter/.test(x.title));console.log(n?n.id:'')}catch(e){console.log('')}})")
+          if [ -z "$ID" ]; then ID=$(wrangler kv namespace create venue-scroller-counter 2>&1 | grep -oE '[0-9a-f]{32}' | head -1); fi
+          if [ -n "$ID" ] && ! grep -q '^binding = "COUNTER"' wrangler.toml; then
+            printf '\n[[kv_namespaces]]\nbinding = "COUNTER"\nid = "%s"\n' "$ID" >> wrangler.toml
+            echo "Using request counter $ID"
+          fi
+
+      - name: Deploy to Cloudflare
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: proxy
+          command: deploy
+          secrets: ${{ secrets.TFNSW_API_KEY != '' && 'TFNSW_API_KEY' || '' }}
+        env:
+          TFNSW_API_KEY: ${{ secrets.TFNSW_API_KEY }}
+
+      - name: Point the site at the worker
+        env:
+          URL: ${{ steps.deploy.outputs.deployment-url }}
+          OUT: ${{ steps.deploy.outputs.command-output }}
+        run: |
+          if [ -z "$URL" ]; then URL=$(printf '%s' "$OUT" | grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' | head -1); fi
+          echo "Worker address: ${URL:-unknown}"
+          if [ -z "$URL" ]; then echo "::warning::Couldn't read the worker address. Put it in js/config.js yourself."; exit 0; fi
+          if grep -q "sharedProxy: ''" js/config.js; then
+            sed -i "s#sharedProxy: ''#sharedProxy: '${URL}'#" js/config.js
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add js/config.js
+            git commit -m "Use the deployed data worker (${URL})"
+            git push
+          else
+            echo "js/config.js already has a worker address; left unchanged."
+          fi
+          echo "### Data worker deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Address: ${URL}  ·  usage: ${URL}/status" >> "$GITHUB_STEP_SUMMARY"

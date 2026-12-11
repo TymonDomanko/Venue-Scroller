@@ -90,10 +90,23 @@ One small Cloudflare Worker (`proxy/worker.js`) serves every venue's **measured*
 
 ### Deploy it (once, by the site owner)
 
+**Automatic (GitHub Action):** in this repo, open Settings → Secrets and variables → Actions and add:
+
+| Secret | Where to get it |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard → My Profile → API Tokens → Create Token → *Edit Cloudflare Workers* template |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → Account ID |
+| `TFNSW_API_KEY` | Transport for NSW Open Data Hub (for train departures) |
+
+Then go to the Actions tab → **Deploy data worker** → **Run workflow**. It creates the request counter, uploads the TfNSW key as a worker secret, deploys, and writes the worker's address into `js/config.js` for you. After that it redeploys automatically whenever `proxy/` changes.
+
+**By hand:**
+
 ```sh
 cd proxy
 npx wrangler login
 npx wrangler kv namespace create COUNTER     # paste the id into wrangler.toml and uncomment that block
+npx wrangler secret put TFNSW_API_KEY
 npx wrangler deploy
 ```
 

@@ -5,6 +5,11 @@
 //   /aq/...    -> NSW air-quality data API        https://data.airquality.nsw.gov.au/api/Data/...
 //   /tfnsw/departure_mon, /tfnsw/stop_finder
 //              -> Transport for NSW Trip Planner API (needs the TFNSW_API_KEY secret)
+//   /bom/radar/frames?id=IDR713&k=…   latest BoM radar frame names (JSON)
+//   /bom/radar/img/<file>.png?k=…     a BoM radar frame or background layer (PNG)
+//              -> BoM anonymous FTP. Switched on only when the BOM_RADAR_KEY secret is set, and
+//                 every request must carry that key: BoM's free radar is for personal or in-house
+//                 use, so this keeps it to your own venues. Fetched over FTP (raw TCP sockets).
 //   /status    -> today's request count and limit (JSON)
 // Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
 //
@@ -13,6 +18,7 @@
 //   ALLOWED_ORIGINS  comma list of sites allowed to use it, e.g. https://tymondomanko.github.io
 //                    Empty = any site. (Stops other websites using your worker; it can't stop scripts.)
 // Secrets, optional:
+//   BOM_RADAR_KEY    any passphrase; switches on BoM radar for venues that enter the same key
 //   TFNSW_API_KEY    Transport for NSW Open Data key, for train departures. Set with:
 //                    npx wrangler secret put TFNSW_API_KEY      (it never reaches browsers)
 // Bindings, optional (see README):
@@ -56,6 +62,83 @@ async function countRequest(env, ctx) {
   return env.COUNTER ? Math.max(local.known + local.unflushed, local.count) : local.count;
 }
 
+
+// ---------------- BoM radar over FTP ----------------
+const enc = new TextEncoder();
+async function tcpOpen(env, hostname, port) {
+  if (env.__tcp) return env.__tcp(hostname, port);           // Node (server.mjs)
+  const { connect } = await import('cloudflare:sockets');    // Cloudflare Workers
+  const sock = connect({ hostname, port });
+  const r = sock.readable.getReader(), w = sock.writable.getWriter();
+  return { read: async () => { const x = await r.read(); return x.done ? null : x.value; }, write: b => w.write(b), close: () => { try { sock.close(); } catch (e) {} } };
+}
+class FtpControl {
+  constructor(c) { this.c = c; this.buf = ''; this.dec = new TextDecoder(); }
+  async reply() {
+    for (;;) {
+      const lines = this.buf.split('\r\n');
+      for (let i = 0; i < lines.length - 1; i++) {
+        const m = /^(\d{3}) /.exec(lines[i]);
+        if (m) { const text = lines.slice(0, i + 1).join('\n'); this.buf = lines.slice(i + 1).join('\r\n'); return { code: +m[1], text }; }
+      }
+      const ch = await this.c.read();
+      if (!ch) throw new Error('FTP connection closed');
+      this.buf += this.dec.decode(ch, { stream: true });
+    }
+  }
+  async cmd(line) { await this.c.write(enc.encode(line + '\r\n')); return this.reply(); }
+}
+async function ftp(env, verb, path) {
+  const c = await tcpOpen(env, env.__ftpHost || 'ftp.bom.gov.au', +env.__ftpPort || 21), ctl = new FtpControl(c);
+  const want = (r, ...codes) => { if (!codes.includes(r.code)) throw new Error('FTP ' + r.text.split('\n').pop()); return r; };
+  try {
+    want(await ctl.reply(), 220);
+    let r = await ctl.cmd('USER anonymous');
+    if (r.code === 331) r = await ctl.cmd('PASS guest@venue-scroller');
+    want(r, 230);
+    want(await ctl.cmd('TYPE I'), 200);
+    const p = want(await ctl.cmd('PASV'), 227);
+    const m = /(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)/.exec(p.text);
+    const data = await tcpOpen(env, m.slice(1, 5).join('.'), +m[5] * 256 + +m[6]);
+    try {
+      want(await ctl.cmd(verb + ' ' + path), 150, 125);
+      const parts = []; let n = 0;
+      for (;;) { const ch = await data.read(); if (!ch) break; parts.push(ch); n += ch.length; if (n > 12e6) throw new Error('too large'); }
+      want(await ctl.reply(), 226, 250);
+      const out = new Uint8Array(n); let o = 0; for (const x of parts) { out.set(x, o); o += x.length; }
+      return out;
+    } finally { data.close(); }
+  } finally { ctl.cmd('QUIT').catch(() => {}); setTimeout(() => c.close(), 50); }
+}
+const RADAR_ID = /^IDR\d{3}$/;
+const RADAR_FILE = /^(IDR\d{3})\.(T\.\d{12}|background|topography|catchments|range|locations)\.png$/;
+async function bomRadar(u, env, ctx, headers) {
+  if (!env.BOM_RADAR_KEY) return json({ error: 'BoM radar isn’t switched on for this worker (no BOM_RADAR_KEY).' }, 403, headers);
+  if (u.searchParams.get('k') !== env.BOM_RADAR_KEY) return json({ error: 'Wrong or missing BoM radar key. Enter the same key in the radar settings.' }, 403, headers);
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const keyUrl = 'https://bom-radar.cache' + u.pathname + '?id=' + (u.searchParams.get('id') || '');
+  if (cache) { const hit = await cache.match(keyUrl); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
+  let res;
+  if (u.pathname === '/bom/radar/frames') {
+    const id = u.searchParams.get('id') || '';
+    if (!RADAR_ID.test(id)) return json({ error: 'Radar ID should look like IDR713' }, 400, headers);
+    let names;
+    try { names = new TextDecoder().decode(await ftp(env, 'NLST', '/anon/gen/radar/' + id + '.T.*.png')).split(/\r?\n/); }
+    catch (e) { names = []; }
+    if (!names.some(n => n.includes(id + '.T.'))) names = new TextDecoder().decode(await ftp(env, 'NLST', '/anon/gen/radar/')).split(/\r?\n/);
+    const frames = names.map(n => n.trim().split('/').pop()).filter(n => RADAR_FILE.test(n) && n.startsWith(id + '.T.')).sort().slice(-10);
+    res = new Response(JSON.stringify({ id, frames }), { headers: { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=120' } });
+  } else {
+    const f = u.pathname.slice('/bom/radar/img/'.length), m = RADAR_FILE.exec(f);
+    if (!m) return json({ error: 'Not a radar file' }, 400, headers);
+    const dir = m[2].startsWith('T.') ? '/anon/gen/radar/' : '/anon/gen/radar_transparencies/';
+    const png = await ftp(env, 'RETR', dir + f);
+    res = new Response(png, { headers: { ...headers, 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=' + (m[2].startsWith('T.') ? 86400 : 604800) } });
+  }
+  if (cache && ctx) ctx.waitUntil(cache.put(keyUrl, res.clone()));
+  return res;
+}
+
 export async function handle(request, env = {}, ctx = null) {
   const origin = request.headers.get('Origin') || '';
   const c = cors(origin, env);
@@ -67,6 +150,13 @@ export async function handle(request, env = {}, ctx = null) {
   if (u.pathname === '/status') {
     const used = env.COUNTER ? Math.max(+(await env.COUNTER.get('day:' + today())) || 0, local.count) : local.count;
     return json({ day: today(), used, limit, remaining: Math.max(0, limit - used), resetsAt: today() + 'T24:00:00Z' }, 200, c.headers);
+  }
+
+  if (u.pathname === '/bom/radar/frames' || u.pathname.startsWith('/bom/radar/img/')) {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
+    if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
+    if (await countRequest(env, ctx) > limit) return json({ error: 'The data worker has reached its daily limit.' }, 429, c.headers);
+    try { return await bomRadar(u, env, ctx, c.headers); } catch (e) { return json({ error: 'BoM radar: ' + (e.message || e) }, 502, c.headers); }
   }
 
   let target = null;

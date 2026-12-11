@@ -5,6 +5,24 @@
 //           -v "$PWD/proxy:/app" node:20-alpine node /app/server.mjs
 import http from 'node:http';
 import { handle } from './worker.js';
+import net from 'node:net';
+
+// raw TCP for the BoM radar FTP client (Workers use cloudflare:sockets instead)
+function tcp(host, port) {
+  return new Promise((res, rej) => {
+    const sock = net.connect({ host, port }), queue = [], waiting = [];
+    let ended = false;
+    sock.on('data', d => { const w = waiting.shift(); if (w) w(new Uint8Array(d)); else queue.push(new Uint8Array(d)); });
+    sock.on('end', () => { ended = true; while (waiting.length) waiting.shift()(null); });
+    sock.on('error', e => { ended = true; while (waiting.length) waiting.shift()(null); });
+    sock.once('connect', () => res({
+      read: () => queue.length ? Promise.resolve(queue.shift()) : ended ? Promise.resolve(null) : new Promise(r => waiting.push(r)),
+      write: b => new Promise(r => sock.write(b, r)),
+      close: () => sock.destroy()
+    }));
+    sock.once('error', rej);
+  });
+}
 
 const memo = new Map(); // tiny 5-minute cache
 const PORT = process.env.PORT || 8787;
@@ -19,10 +37,10 @@ http.createServer(async (req, res) => {
     const noCache = req.url.startsWith('/status');
     const hit = memo.get(key);
     let status, headers, data;
-    if (!noCache && hit && Date.now() - hit.at < (req.url.startsWith('/tfnsw/departure_mon') ? 30000 : 300000)) ({ status, headers, data } = hit);
+    if (!noCache && hit && Date.now() - hit.at < (req.url.startsWith('/tfnsw/departure_mon') || req.url.startsWith('/bom/radar/frames') ? 30000 : 300000)) ({ status, headers, data } = hit);
     else {
       const reqHeaders = {}; if (req.headers.origin) reqHeaders.Origin = req.headers.origin;
-      const env = { DAILY_LIMIT: process.env.DAILY_LIMIT, ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS, TFNSW_API_KEY: process.env.TFNSW_API_KEY };
+      const env = { DAILY_LIMIT: process.env.DAILY_LIMIT, ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS, TFNSW_API_KEY: process.env.TFNSW_API_KEY, BOM_RADAR_KEY: process.env.BOM_RADAR_KEY, __tcp: tcp, __ftpHost: process.env.FTP_TEST_HOST, __ftpPort: process.env.FTP_TEST_PORT };
       const r = await handle(new Request(url, { method: req.method, headers: reqHeaders, body: req.method === 'POST' ? body : undefined }), env, null);
       status = r.status; headers = Object.fromEntries(r.headers); data = Buffer.from(await r.arrayBuffer());
       if (status === 200 && req.method !== 'OPTIONS') memo.set(key, { at: Date.now(), status, headers, data });

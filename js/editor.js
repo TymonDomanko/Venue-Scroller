@@ -37,7 +37,6 @@
         '<li class="' + (k === cur ? 'on' : '') + (p.enabled ? '' : ' off') + '" data-k="' + k + '">' +
         '<span class="sw" style="background:' + esc(p.bg) + ';color:' + esc(p.ink) + '">' + (k + 1) + '</span>' +
         '<span class="nm">' + esc(p.name || 'Untitled') + '<small>' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s · ×' + p.mult + (p.enabled ? '' : ' · off') + (p.schedule && p.schedule.on ? ' · 🕑 ' + esc(VS.scheduleText(p)) : '') + '</small></span>' +
-        '<span class="wl">' + ((p.widgets || []).length ? p.widgets.slice().reverse().map(w => '<button data-w="' + esc(w.id) + '" class="' + (k === cur && w.id === sel ? 'on' : '') + '" title="Edit this widget">' + esc(wName(w)) + '</button>').join('') : '<i>No widgets yet</i>') + '</span>' +
         '<span class="pb"><button data-a="up" title="Move up">↑</button><button data-a="dn" title="Move down">↓</button><button data-a="dup">Copy</button><button data-a="del" class="danger">Delete</button></span></li>').join('');
     }
     function renderStage() {

@@ -5,6 +5,8 @@
 #                           "Edit Cloudflare Workers" template
 #   CLOUDFLARE_ACCOUNT_ID   Cloudflare dashboard → Workers & Pages → Account ID (right-hand side)
 #   TFNSW_API_KEY           your Transport for NSW Open Data key (for train departures; optional)
+#   BOM_RADAR_KEY           any passphrase (optional): switches on BoM radar for venues that enter the
+#                           same key in the radar settings (BoM's free radar is for in-house use only)
 # Then: Actions tab → "Deploy data worker" → Run workflow.
 #
 # The first successful deploy writes the worker's address into js/config.js and commits it,
@@ -58,6 +60,19 @@ jobs:
             echo "Using request counter $ID"
           fi
 
+      - name: Which secrets to upload
+        id: names
+        env:
+          TFNSW: ${{ secrets.TFNSW_API_KEY }}
+          BOM: ${{ secrets.BOM_RADAR_KEY }}
+        run: |
+          {
+            echo 'list<<EOF'
+            [ -n "$TFNSW" ] && echo TFNSW_API_KEY
+            [ -n "$BOM" ] && echo BOM_RADAR_KEY
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
       - name: Deploy to Cloudflare
         id: deploy
         uses: cloudflare/wrangler-action@v4
@@ -66,9 +81,10 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: proxy
           command: deploy
-          secrets: ${{ secrets.TFNSW_API_KEY != '' && 'TFNSW_API_KEY' || '' }}
+          secrets: ${{ steps.names.outputs.list }}
         env:
           TFNSW_API_KEY: ${{ secrets.TFNSW_API_KEY }}
+          BOM_RADAR_KEY: ${{ secrets.BOM_RADAR_KEY }}
 
       - name: Point the site at the worker
         env:

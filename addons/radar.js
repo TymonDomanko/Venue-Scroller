@@ -1,9 +1,67 @@
 /* Built-in add-on: Rain radar.
+   Two sources:
+   - RainViewer (default, free for personal/educational use, zoom ≤ 7).
+   - BoM radar (sharper: 64–512 km loops from BoM's radar network), fetched by your own data worker
+     from BoM's anonymous FTP. BoM's free radar is for personal or in-house use only, so the worker
+     serves it only to setups that carry its BOM_RADAR_KEY.
+
    Animated rain radar for the last ~2 hours from RainViewer, over an OpenStreetMap base map.
    RainViewer's free service is for personal and educational use, zooms to level 7 at most and
    allows about 100 requests a minute per screen; it must be credited on screen.
    A self-hosted RainViewer-compatible server (e.g. LibreWXR) can be used instead under the
    radar settings. */
+// ---------------- BoM radar (through your own worker) ----------------
+const BOM_LEGEND = ['#f5f5ff', '#b4b4ff', '#7878ff', '#1414ff', '#00d8c3', '#009690', '#006666', '#ffff00', '#ffc800', '#ff9600', '#ff6400', '#ff0000', '#c80000', '#780000', '#280000'];
+const bomCache = {}; // id -> { at, frames }
+function bomId(w) { const n = String(Math.max(1, Math.min(999, +w.bomRadar || 71))).padStart(2, '0'); return 'IDR' + n + ({ '64 km': 4, '128 km': 3, '256 km': 2, '512 km': 1 }[w.bomRange] || 3); }
+function bomShell(w, ctx, msg) {
+  return '<div class="rdr rdr-bom"><div class="rdr-sq"></div>' + (msg ? '<div class="rdr-msg rdr-over">' + ctx.esc(msg) + '</div>' : '') +
+    (w.showTime ? '<span class="rdr-time"></span>' : '') +
+    (w.legend ? '<span class="rdr-leg"><b>Light</b><i style="background:linear-gradient(90deg,' + BOM_LEGEND.join(',') + ')"></i><b>Heavy</b></span>' : '') +
+    '<span class="rdr-attr">Radar: Bureau of Meteorology · ' + ctx.esc(bomId(w)) + ' · ' + ctx.esc(w.bomRange || '128 km') + '</span></div>';
+}
+async function bomMount(el, w, ctx) {
+  const base = (ctx.proxy || '').replace(/\/+$/, ''), id = bomId(w), k = encodeURIComponent(w.bomKey || '');
+  const say = t => { let m = el.querySelector('.rdr-msg'); if (!m) { m = document.createElement('div'); m.className = 'rdr-msg rdr-over'; el.appendChild(m); } m.textContent = t; };
+  if (!base) { say('BoM radar needs your data worker.'); return; }
+  if (!w.bomKey) { say('Enter the BoM radar key in the radar settings.'); return; }
+  const img = f => base + '/bom/radar/img/' + f + '?k=' + k;
+  const draw = async () => {
+    let c = bomCache[id];
+    if (!c || Date.now() - c.at > 120000) {
+      try {
+        const r = await fetch(base + '/bom/radar/frames?id=' + id + '&k=' + k);
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        c = bomCache[id] = { at: Date.now(), frames: j.frames || [] };
+      } catch (e) { if (!c) { say(e.message || String(e)); return; } }
+    }
+    if (!c.frames.length) { say('No recent frames for ' + id + '. Check the radar number and range.'); return; }
+    const frames = c.frames.slice(-Math.max(1, Math.min(10, +w.frames || 6)));
+    const sq = el.querySelector('.rdr-sq'); if (!sq) return;
+    const op = Math.max(0, Math.min(1, w.opacity === '' ? 0.8 : +w.opacity));
+    // BoM layers: background and topography under the rain, range rings and town names over it
+    sq.innerHTML = ['background', 'topography'].map(l => '<img alt="" src="' + ctx.esc(img(id + '.' + l + '.png')) + '" onerror="this.remove()">').join('') +
+      frames.map((f, j) => '<img alt="" class="rdr-bf" data-k="' + j + '" style="opacity:0" src="' + ctx.esc(img(f)) + '">').join('') +
+      ['range', 'locations'].map(l => '<img alt="" src="' + ctx.esc(img(id + '.' + l + '.png')) + '" onerror="this.remove()">').join('');
+    const m = el.querySelector('.rdr-msg'); if (m) m.remove();
+    const layers = sq.querySelectorAll('.rdr-bf'), label = el.querySelector('.rdr-time');
+    const when = f => { const t = /T\.(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)/.exec(f); return t ? new Date(Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5])) : null; };
+    let kk = frames.length - 1, hold = 0;
+    const show = () => { layers.forEach((l, j) => { l.style.opacity = j === kk ? op : 0; }); if (label) { const d = when(frames[kk]); label.textContent = 'Radar ' + (d ? ctx.fmtTime(d) : '') + (kk === frames.length - 1 ? ' (latest)' : ''); } };
+    show();
+    clearInterval(el._loop);
+    if (frames.length > 1) el._loop = setInterval(() => {
+      if (!el.isConnected) { clearInterval(el._loop); return; }
+      if (kk === frames.length - 1 && hold++ < 2) return;
+      hold = 0; kk = (kk + 1) % frames.length; show();
+    }, Math.max(250, (+w.speed || 0.7) * 1000));
+  };
+  await draw();
+  // new BoM frames arrive about every 6 minutes
+  const t = setInterval(() => { if (!el.isConnected) { clearInterval(t); clearInterval(el._loop); return; } bomCache[id] && (bomCache[id].at = 0); draw(); }, 5 * 60 * 1000);
+}
+
 VenueScroller.addon({
   id: 'radar',
   name: 'Rain radar',
@@ -23,9 +81,13 @@ VenueScroller.addon({
   widgets: {
     radar: {
       label: 'Rain radar', uses: ['radar'],
-      defaults: { w: 46, h: 23, zoom: '7', frames: 6, speed: 0.7, opacity: 0.8, lat: '', lon: '', showTime: true, legend: true },
+      defaults: { w: 46, h: 23, source: 'RainViewer', bomRadar: 71, bomRange: '128 km', bomKey: '', zoom: '7', frames: 6, speed: 0.7, opacity: 0.8, lat: '', lon: '', showTime: true, legend: true },
       fields: [
-        ['zoom', 'Zoom (7 is closest)', 'sel', ['5', '6', '7']],
+        ['source', 'Radar source', 'sel', ['RainViewer', 'BoM (own worker)']],
+        ['bomRadar', 'BoM radar number (e.g. 71 = Sydney, Terrey Hills)', 'num'],
+        ['bomRange', 'BoM radar range', 'sel', ['64 km', '128 km', '256 km', '512 km']],
+        ['bomKey', 'BoM radar key (same as the worker’s BOM_RADAR_KEY)', 'text'],
+        ['zoom', 'RainViewer zoom (7 is closest)', 'sel', ['5', '6', '7']],
         ['frames', 'Frames in the loop (1–13)', 'num'],
         ['speed', 'Seconds per frame', 'num'],
         ['opacity', 'Radar opacity (0–1)', 'num'],
@@ -35,6 +97,7 @@ VenueScroller.addon({
         ['legend', 'Show rain legend', 'chk']
       ],
       render(w, ctx) {
+        if (w.source === 'BoM (own worker)') return bomShell(w, ctx, 'Loading BoM radar…');
         const m = ctx.data('radar');
         const lat = w.lat !== '' ? +w.lat : +ctx.venue.lat, lon = w.lon !== '' ? +w.lon : +ctx.venue.lon;
         if (!isFinite(lat) || !isFinite(lon) || (ctx.venue.lat == null && w.lat === '')) return '<div class="rdr rdr-msg">Set the weather location in Venue &amp; data to show radar.</div>';
@@ -47,6 +110,7 @@ VenueScroller.addon({
           '<span class="rdr-attr">Radar: RainViewer · Map © OpenStreetMap contributors</span></div>';
       },
       mount(el, w, ctx) {
+        if (w.source === 'BoM (own worker)') { bomMount(el, w, ctx); return; }
         const m = ctx.data('radar'); if (!m || !el.dataset.lat) return;
         const st = ctx.addonSettings('radar');
         const baseURL = st.baseUrl || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -89,6 +153,12 @@ VenueScroller.addon({
 
   css: `
 .rdr { position: relative; overflow: hidden; border-radius: calc(var(--k) * 16px); background: #dfe6ea; }
+.w-radar { container-type: size; }
+.rdr-bom { background: #0b1626; }
+.rdr-sq { position: absolute; top: 0; bottom: 0; left: 50%; width: min(100cqw, 100cqh); transform: translateX(-50%); }
+.rdr-sq img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.rdr-bf { transition: opacity .25s linear; }
+.rdr-over { position: absolute; inset: 0; background: rgba(11,22,38,.55); color: #fff; }
 .rdr-msg { display: grid; place-items: center; text-align: center; font-size: calc(var(--k) * 32px); color: #333; padding: 1em; }
 .rdr-map, .rdr-l { position: absolute; inset: 0; }
 .rdr-l img { position: absolute; display: block; max-width: none; }

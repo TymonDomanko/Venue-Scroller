@@ -9,7 +9,7 @@ Digital signage for a venue. A screen cycles through pages automatically, and yo
 
 ## Screen maker tips
 
-- **Page list**: each page shows its widgets; click one to jump straight to it. In widget settings, **← page name** (or **Esc**) goes back to the page.
+- **Widgets on a page**: page settings list the page's widgets; click one to jump straight to it. In widget settings, **← page name** (or **Esc**) goes back to the page.
 - **Colours**: under every colour picker are swatches of colours already used in the setup, most used first.
 - **Fonts**: the Fonts card lists your standard fonts. Add any Google Font by name, pick the default for new pages, and choose a font per page or per text widget ("Page font" follows the page).
 
@@ -63,6 +63,7 @@ A countdown can **take over the screen**: set *Take over the screen this many mi
 The **Rain radar** widget and page show the last ~2 hours of rain radar as a loop over an OpenStreetMap base map, centred on the venue with a marker.
 
 - Source: [RainViewer](https://www.rainviewer.com/api.html). Its free service is for **personal and educational use only**, zooms to level 7 at most (about city level) and allows about 100 requests a minute per screen, which is why the loop defaults to 6 frames. It's credited on screen.
+- **BoM radar (sharper, own worker only)**: set *Radar source* to **BoM (own worker)**, the radar number (e.g. `71` = Sydney, Terrey Hills; find others at bom.gov.au/australia/radar) and the range (64, 128, 256 or 512 km). Your data worker fetches BoM's radar loop and map layers from BoM's anonymous FTP. BoM's free products are for personal or in-house use and not for commercial use, so the worker only serves them to setups carrying its **BoM radar key**: add a `BOM_RADAR_KEY` repository secret (any passphrase), re-run *Deploy data worker*, then enter the same key in the radar settings.
 - RainViewer has no paid plan for this any more. Businesses wanting radar can run a RainViewer-compatible server such as LibreWXR and point the radar add-on at it (`addonSettings.radar.metaUrl`).
 
 ## Sydney Trains departures

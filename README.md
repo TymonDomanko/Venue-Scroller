@@ -99,7 +99,7 @@ Pages can also be hidden by the weather: page settings → *Weather rules* → *
 One small Cloudflare Worker (`proxy/worker.js`) serves every venue's **measured** UV and air quality. It's optional: without it, those come from Open-Meteo's models. Weather and radar never use it.
 
 - It only forwards ARPANSA UV, the NSW air-quality API and two Transport for NSW endpoints (departures and station search, with the key added). Any other address gets a 404.
-- **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. `/status` shows today's count.
+- **Daily limit**: `DAILY_LIMIT` (default **5,000**). After that it answers "limit reached" until midnight UTC. Only requests that go on to the source count; answers served from the worker's own cache are free, so the real number of screens it can serve is higher than the figures below. `/status` shows today's count.
 - `ALLOWED_ORIGINS` stops other websites using it. Responses are cached for 5 minutes, and an optional rate limit allows 60 requests a minute per screen.
 
 **Requests per screen**: about 2 every 10 minutes (UV + air quality), so **~290 a day** for a screen running 24 hours, whatever pages it shows. The 5,000 a day limit covers about **17 screens** running all day (more if screens are switched off overnight). An open screen maker adds the same while it's open. Raise `DAILY_LIMIT` in `proxy/wrangler.toml` if you need more; Cloudflare's free plan allows 100,000.

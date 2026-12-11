@@ -17,6 +17,7 @@
 //
 // Limits, all optional, set in the worker's Settings → Variables:
 //   DAILY_LIMIT      requests per day (UTC) before it answers 429 until midnight UTC. Default 5000.
+//                    Answers served from the worker's cache don't count; only requests that go to the source do.
 //   ALLOWED_ORIGINS  comma list of sites allowed to use it, e.g. https://tymondomanko.github.io
 //                    Empty = any site. (Stops other websites using your worker; it can't stop scripts.)
 // Secrets, optional:
@@ -116,12 +117,13 @@ async function ftp(env, verb, path) {
 }
 const RADAR_ID = /^IDR\d{3}$/;
 const RADAR_FILE = /^(IDR\d{3})\.(T\.\d{12}|background|topography|catchments|range|locations)\.png$/;
-async function bomRadar(u, env, ctx, headers) {
+async function bomRadar(u, env, ctx, headers, gate) {
   if (!env.BOM_RADAR_KEY) return json({ error: 'BoM radar isn’t switched on for this worker (no BOM_RADAR_KEY).' }, 403, headers);
   if (u.searchParams.get('k') !== env.BOM_RADAR_KEY) return json({ error: 'Wrong or missing BoM radar key. Enter the same key in the radar settings.' }, 403, headers);
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   const keyUrl = 'https://bom-radar.cache' + u.pathname + '?id=' + (u.searchParams.get('id') || '');
   if (cache) { const hit = await cache.match(keyUrl); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
+  const over = await gate(); if (over) return over; // only requests that reach BoM count towards the daily limit
   let res;
   if (u.pathname === '/bom/radar/tileframes') {
     // frame times of BoM's tiled radar layer (the tiles themselves are loaded by the browser)
@@ -163,6 +165,8 @@ export async function handle(request, env = {}, ctx = null) {
 
   const limit = +env.DAILY_LIMIT || 5000;
   const u = new URL(request.url);
+  // Counts one request that has to go upstream (answers from the cache are free). Returns a 429 response once the limit is passed.
+  const gate = async (retry) => (await countRequest(env, ctx)) > limit ? json({ error: 'The shared data worker has reached its daily limit. It resets at midnight UTC (11am in Sydney during daylight saving).' }, 429, retry ? { ...c.headers, 'Retry-After': '3600' } : c.headers) : null;
   if (u.pathname === '/status') {
     const used = env.COUNTER ? Math.max(+(await env.COUNTER.get('day:' + today())) || 0, local.count) : local.count;
     return json({ day: today(), used, limit, remaining: Math.max(0, limit - used), resetsAt: today() + 'T24:00:00Z' }, 200, c.headers);
@@ -171,16 +175,15 @@ export async function handle(request, env = {}, ctx = null) {
   if (u.pathname === '/bom/radar/frames' || u.pathname === '/bom/radar/tileframes' || u.pathname.startsWith('/bom/radar/img/')) {
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
     if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
-    if (await countRequest(env, ctx) > limit) return json({ error: 'The data worker has reached its daily limit.' }, 429, c.headers);
-    try { return await bomRadar(u, env, ctx, c.headers); } catch (e) { return json({ error: 'BoM radar: ' + (e.message || e) }, 502, c.headers); }
+    try { return await bomRadar(u, env, ctx, c.headers, gate); } catch (e) { return json({ error: 'BoM radar: ' + (e.message || e) }, 502, c.headers); }
   }
 
   if (u.pathname === '/cw/events') {
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
     if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
-    if (await countRequest(env, ctx) > limit) return json({ error: 'The data worker has reached its daily limit.' }, 429, c.headers);
     const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://cw-events.cache/v2';
     if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
+    const over = await gate(); if (over) return over;
     try {
       const res = new Response(JSON.stringify(await loadEvents(fetch)), { headers: { ...c.headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } });
       if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
@@ -204,14 +207,13 @@ export async function handle(request, env = {}, ctx = null) {
     const { success } = await env.RATE_LIMITER.limit({ key: ip });
     if (!success) return json({ error: 'Too many requests from this screen. Try again in a minute.' }, 429, { ...c.headers, 'Retry-After': '60' });
   }
-  const used = await countRequest(env, ctx);
-  if (used > limit) return json({ error: 'The shared data worker has reached its daily limit. It resets at midnight UTC (11am in Sydney during daylight saving).' }, 429, { ...c.headers, 'Retry-After': '3600' });
 
   const body = request.method === 'POST' ? await request.text() : undefined;
   if (body && body.length > 4000) return json({ error: 'Request too large' }, 413, c.headers);
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   const key = new Request(target + (body ? (target.includes('?') ? '&' : '?') + '__b=' + (await sha(body)) : ''), { method: 'GET' });
   if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: hit.status, headers: h }); } }
+  const over = await gate(true); if (over) return over;
 
   const up = { 'Content-Type': 'application/json', 'User-Agent': 'VenueScroller-data-worker', Accept: '*/*' };
   if (isTf) up.Authorization = 'apikey ' + env.TFNSW_API_KEY;

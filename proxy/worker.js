@@ -10,6 +10,8 @@
 //              -> BoM anonymous FTP. Switched on only when the BOM_RADAR_KEY secret is set, and
 //                 every request must carry that key: BoM's free radar is for personal or in-house
 //                 use, so this keeps it to your own venues. Fetched over FTP (raw TCP sockets).
+//   /cw/events -> Carriageworks What's On (events + session times) as JSON, read from carriageworks.com.au
+//                 and cached for 30 minutes (the site itself doesn't allow browser reads)
 //   /status    -> today's request count and limit (JSON)
 // Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
 //
@@ -24,6 +26,8 @@
 // Bindings, optional (see README):
 //   COUNTER          a KV namespace. Without it the daily limit is counted per worker instance only.
 //   RATE_LIMITER     a rate-limit binding (e.g. 60 requests per minute per IP).
+
+import { loadEvents } from './cw-events.js';
 
 const ROUTES = [
   ['/uv', 'https://uvdata.arpansa.gov.au/xml/uvvalues.xml', 'exact'],
@@ -169,6 +173,19 @@ export async function handle(request, env = {}, ctx = null) {
     if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
     if (await countRequest(env, ctx) > limit) return json({ error: 'The data worker has reached its daily limit.' }, 429, c.headers);
     try { return await bomRadar(u, env, ctx, c.headers); } catch (e) { return json({ error: 'BoM radar: ' + (e.message || e) }, 502, c.headers); }
+  }
+
+  if (u.pathname === '/cw/events') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
+    if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
+    if (await countRequest(env, ctx) > limit) return json({ error: 'The data worker has reached its daily limit.' }, 429, c.headers);
+    const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://cw-events.cache/v1';
+    if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
+    try {
+      const res = new Response(JSON.stringify(await loadEvents(fetch)), { headers: { ...c.headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } });
+      if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    } catch (e) { return json({ error: 'Carriageworks events: ' + (e.message || e) }, 502, c.headers); }
   }
 
   let target = null;

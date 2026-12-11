@@ -140,7 +140,9 @@ async function bomRadar(u, env, ctx, headers) {
 }
 
 export async function handle(request, env = {}, ctx = null) {
-  const origin = request.headers.get('Origin') || '';
+  let origin = request.headers.get('Origin') || '';
+  // Plain <img> loads (the BoM radar layers) send no Origin header, only a Referer: use that site instead.
+  if (!origin && new URL(request.url).pathname.startsWith('/bom/radar/img/')) { try { origin = new URL(request.headers.get('Referer') || '').origin; } catch (e) {} }
   const c = cors(origin, env);
   if (request.method === 'OPTIONS') return new Response(null, { headers: c.headers });
   if (!c.ok) return json({ error: 'This data worker is not open to this site.' }, 403, c.headers);

@@ -254,7 +254,7 @@
       if (a === 'del') { if (P.length === 1) { status('A show needs at least one page', 'warn'); return; } P.splice(k, 1); cur = Math.min(cur, P.length - 1); }
       sel = null; changed(true);
     });
-    $('#bAddPage').onclick = () => { snapshot(); S.pages.splice(cur + 1, 0, VS.page($('#tpl').value, S.pages.length)); cur = cur + 1; sel = null; changed(true); };
+    $('#bAddPage').onclick = () => { snapshot(); S.pages.splice(cur + 1, 0, VS.page($('#tpl').value, S.pages.length, S.pages[cur] || S.pages[S.pages.length - 1])); cur = cur + 1; sel = null; changed(true); };
     $('#addw').addEventListener('click', e => {
       const t = e.target.dataset.add; if (!t || !page()) return;
       snapshot();

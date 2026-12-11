@@ -14,8 +14,8 @@
 //                 use, so this keeps it to your own venues. Fetched over FTP (raw TCP sockets).
 //   /cw/events -> Carriageworks What's On (events + session times) as JSON, read from carriageworks.com.au
 //                 and cached for 30 minutes (the site itself doesn't allow browser reads)
-//   /govee/sensors -> temperature and humidity readings from your Govee sensors, as JSON (needs the GOVEE_API_KEY secret;
-//                 the key stays in the worker). Cached for 2 minutes. Only thermometer/hygrometer devices are returned.
+//   /govee/sensors -> temperature and humidity readings from your Govee sensors, as JSON (uses the key the screen sends in an
+//                 X-Govee-Key header, else the GOVEE_API_KEY secret). Cached for 2 minutes. Only thermometer/hygrometer devices are returned.
 //   /status    -> today's request count and limit (JSON)
 // Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
 //
@@ -52,7 +52,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 function cors(origin, env) {
   const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   const ok = !allowed.length || allowed.includes(origin);
-  return { ok, headers: { 'Access-Control-Allow-Origin': ok ? (allowed.length ? origin : '*') : 'null', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' } };
+  return { ok, headers: { 'Access-Control-Allow-Origin': ok ? (allowed.length ? origin : '*') : 'null', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Govee-Key', Vary: 'Origin' } };
 }
 const json = (o, status, h) => new Response(JSON.stringify(o), { status: status || 200, headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
@@ -164,8 +164,8 @@ async function bomRadar(u, env, ctx, headers, gate) {
 // ---------------- Govee sensors ----------------
 const GOVEE = 'https://openapi.api.govee.com/router/api/v1';
 const goveeCap = (caps, inst) => (caps || []).find(c => c.instance === inst);
-async function goveeSensors(env, fetchFn) {
-  const h = { 'Govee-API-Key': env.GOVEE_API_KEY, 'Content-Type': 'application/json' };
+async function goveeSensors(apiKey, fetchFn) {
+  const h = { 'Govee-API-Key': apiKey, 'Content-Type': 'application/json' };
   const lr = await fetchFn(GOVEE + '/user/devices', { headers: h });
   if (lr.status === 401) throw new Error('Govee rejected the API key');
   if (!lr.ok) throw new Error('Govee device list HTTP ' + lr.status);
@@ -230,13 +230,15 @@ export async function handle(request, env = {}, ctx = null) {
 
   if (u.pathname === '/govee/sensors') {
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
-    if (!env.GOVEE_API_KEY) return json({ error: 'This data worker has no Govee key, so sensor readings are unavailable.' }, 503, c.headers);
+    // a screen can send its own key (header, so it isn't logged in a URL); otherwise the worker's GOVEE_API_KEY secret is used
+    const own = (request.headers.get('X-Govee-Key') || '').trim(), apiKey = own || env.GOVEE_API_KEY;
+    if (!apiKey) return json({ error: 'No Govee key. Enter one in the widget settings, or add GOVEE_API_KEY to the data worker.' }, 503, c.headers);
     if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
-    const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://govee.cache/v1';
+    const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://govee.cache/v1/' + (own ? await sha(own) : 'worker');
     if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
     const over = await gate(); if (over) return over;
     try {
-      const res = new Response(JSON.stringify(await goveeSensors(env, fetch)), { headers: { ...c.headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=120' } });
+      const res = new Response(JSON.stringify(await goveeSensors(apiKey, fetch)), { headers: { ...c.headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=120' } });
       if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     } catch (e) { return json({ error: 'Govee: ' + (e.message || e) }, 502, c.headers); }

@@ -113,7 +113,7 @@ One small Cloudflare Worker (`proxy/worker.js`) serves data that browsers can't 
 | `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard → My Profile → API Tokens → Create Token → *Edit Cloudflare Workers* template |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → Account ID |
 | `TFNSW_API_KEY` | Transport for NSW Open Data Hub (for train departures) |
-| `GOVEE_API_KEY` | Optional. Govee Developer API key (Govee Home app → Profile → Settings → Apply for API Key), for the `/govee/sensors` route used by the CW Govee sensors add-on |
+| `GOVEE_API_KEY` | Optional (a screen can also send its own key from the widget settings). Govee Developer API key (Govee Home app → Profile → Settings → Apply for API Key), for the `/govee/sensors` route used by the CW Govee sensors add-on |
 | `BOM_RADAR_KEY` | Optional. Any passphrase; switches on the BoM radar sources (see Rain radar above) |
 
 Then go to the Actions tab → **Deploy data worker** → **Run workflow**. It creates the request counter, uploads the TfNSW key as a worker secret, deploys, and writes the worker's address into `js/config.js` for you. After that it redeploys automatically whenever `proxy/` changes.

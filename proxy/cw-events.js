@@ -80,6 +80,41 @@ export function parseSessions(html, ev) {
   return { sessions, room: room ? text(room[1]) : '' };
 }
 
+// "Approx. 60 minute runtime (no interval)", "Runtime: 1 hour 30 minutes", "approx 1hr 45min" -> minutes (0 if none)
+export function parseRuntime(html) {
+  // look line by line (one <p> per line on event pages); ignore interval figures and arrival-time lines
+  const lines = String(html || '').split(/<\/p>|<br\s*\/?>|<\/li>|<\/div>/i).map(text).filter(Boolean);
+  for (const line of lines) {
+    if (!/run\s*-?\s*time|running\s*time|duration/i.test(line) || /before your|prior to|arrive/i.test(line)) continue;
+    let l = line.replace(/\([^)]*\)/g, ' ').replace(/\b(?:inc(?:l|luding|ludes)?\.?|plus|followed by|with)\b[\s\S]*$/i, ' ');
+    const h = /(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b/i.exec(l), m = /(\d+)\s*(?:minutes?|mins?|m)\b/i.exec(l);
+    const total = Math.round((h ? +h[1] * 60 : 0) + (m ? +m[1] : 0));
+    if (total >= 5 && total <= 600) return total;
+  }
+  return 0;
+}
+
+// exhibition hours page: <p><strong>Fri 11 Dec 2026</strong><br> 2:30pm–8:30pm, last entry 7:30pm</p>  (closed days say "Closed")
+export function parseHoursPage(html) {
+  const out = [], re = /<p[^>]*>\s*<strong[^>]*>([\s\S]*?)<\/strong>([\s\S]*?)<\/p>/g;
+  let m;
+  while ((m = re.exec(String(html || '')))) {
+    const d = /(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})/.exec(text(m[1]));
+    if (!d || !mon(d[2])) continue;
+    const rest = text(m[2]), date = iso(+d[3], mon(d[2]), +d[1]);
+    if (/closed/i.test(rest)) { out.push({ date, closed: true }); continue; }
+    const le = /last\s+entry\s*:?\s*([0-9:apm\s]+)/i.exec(rest), main = rest.replace(/last\s+entry[\s\S]*/i, ''), t = parseTimes(main)[0];
+    if (!t) continue;
+    out.push(Object.assign({ date }, t, le ? { lastEntry: (parseTimes(le[1])[0] || {}).start } : {}));
+  }
+  return out;
+}
+// the event page's pointer to such a page: <a href=".../something-opening-hours/">
+export function findHoursLink(html) {
+  const m = /<a[^>]*href="([^"]*opening-hours[^"]*)"/i.exec(String(html || ''));
+  return m ? m[1] : '';
+}
+
 const FORM_HEADERS = { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'User-Agent': 'VenueScroller-data-worker', Accept: '*/*', 'X-Requested-With': 'XMLHttpRequest' };
 const sydneyToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date());
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -97,16 +132,25 @@ export async function loadEvents(fetchFn = fetch, opts = {}) {
     if (page.length < 18) break;
   }
   for (const e of events) if (e.weekly !== undefined) e.times = parseTimes(e.subtitle);
-  // events that have dated sessions worth fetching: start soon, finite run (a long exhibition rarely lists sessions)
-  const want = events.filter(e => e.start && e.start <= horizon && e.end >= today && (Date.parse(e.end) - Date.parse(e.start)) / 864e5 <= 60)
-    .sort((a, b) => a.start < b.start ? -1 : 1).slice(0, maxPages);
-  await Promise.all(want.map(async e => {
+  // events with a finite run starting soon: fetch the page for session times. Long exhibitions are fetched too (up to 4),
+  // because their page may just point to an "opening hours" page.
+  const running = e => e.start && e.start <= horizon && e.end >= today;
+  const finite = events.filter(e => running(e) && (Date.parse(e.end) - Date.parse(e.start)) / 864e5 <= 60).sort((a, b) => a.start < b.start ? -1 : 1).slice(0, maxPages);
+  const long = events.filter(e => running(e) && (Date.parse(e.end) - Date.parse(e.start)) / 864e5 > 60).slice(0, 4);
+  const horizonEnd = addDays(today, 14);
+  await Promise.all(finite.concat(long).map(async e => {
     try {
       const r = await fetchFn(e.url, { headers: { 'User-Agent': 'VenueScroller-data-worker', Accept: 'text/html' } });
       if (!r.ok) return;
-      const x = parseSessions(await r.text(), e);
-      e.sessions = x.sessions; if (x.room) e.room = x.room;
-    } catch (err) { /* keep the event without session times */ }
+      const html = await r.text(), x = parseSessions(html, e);
+      if (x.room) e.room = x.room;
+      const rt = parseRuntime(html); if (rt) e.runtime = rt;
+      if (x.sessions.length) { e.sessions = x.sessions; return; }
+      const link = findHoursLink(html);
+      if (!link) return;
+      const hr = await fetchFn(link, { headers: { 'User-Agent': 'VenueScroller-data-worker', Accept: 'text/html' } });
+      if (hr.ok) e.hours = parseHoursPage(await hr.text()).filter(h => h.date >= today && h.date <= horizonEnd);
+    } catch (err) { /* keep the event without times */ }
   }));
   return { fetched: new Date().toISOString(), today, events };
 }

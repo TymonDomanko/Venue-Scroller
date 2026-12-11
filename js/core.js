@@ -72,8 +72,10 @@
     const d = widgets[type] ? clone(widgets[type].defaults) : {};
     return Object.assign({ id: uid(), type }, d, { x, y, w, h }, props || {});
   }
-  function page(key, i) {
+  // `base` (optional) is an existing page: the new page takes its colours instead of the built-in palette
+  function page(key, i, base) {
     const p = Object.assign({ id: uid(), name: 'New page', mult: 1, enabled: true, widgets: [] }, PAL[(i || 0) % PAL.length]);
+    if (base) for (const k of ['bg', 'ink', 'accent']) if (base[k]) p[k] = base[k];
     if (S && S.settings && S.settings.defaultFont) p.font = S.settings.defaultFont; // new pages use the standard font
     const t = templates[key];
     if (t) { p.name = t.name; p.widgets = (t.make(widget) || []).filter(Boolean); }

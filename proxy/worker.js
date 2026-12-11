@@ -7,6 +7,8 @@
 //              -> Transport for NSW Trip Planner API (needs the TFNSW_API_KEY secret)
 //   /bom/radar/frames?id=IDR713&k=…   latest BoM radar frame names (JSON)
 //   /bom/radar/img/<file>.png?k=…     a BoM radar frame or background layer (PNG)
+//   /bom/radar/tileframes?k=…         frame times of BoM's tiled radar (JSON), for the radar widget's "BoM map" source;
+//                                     the browser loads those tiles from api.bom.gov.au itself
 //              -> BoM anonymous FTP. Switched on only when the BOM_RADAR_KEY secret is set, and
 //                 every request must carry that key: BoM's free radar is for personal or in-house
 //                 use, so this keeps it to your own venues. Fetched over FTP (raw TCP sockets).

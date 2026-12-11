@@ -15,7 +15,7 @@ const BOM_LEGEND = ['#f5f5ff', '#b4b4ff', '#7878ff', '#1414ff', '#00d8c3', '#009
 const bomCache = {}; // id -> { at, frames }
 function bomId(w) { const n = String(Math.max(1, Math.min(999, +w.bomRadar || 71))).padStart(2, '0'); return 'IDR' + n + ({ '64 km': 4, '128 km': 3, '256 km': 2, '512 km': 1 }[w.bomRange] || 3); }
 function bomShell(w, ctx, msg) {
-  return '<div class="rdr rdr-bom"><div class="rdr-sq"></div>' + (msg ? '<div class="rdr-msg rdr-over">' + ctx.esc(msg) + '</div>' : '') +
+  return '<div class="rdr rdr-bom"><div class="rdr-sq" style="--z:' + Math.max(1, Math.min(4, +w.bomZoom || 1)) + '"></div>' + (msg ? '<div class="rdr-msg rdr-over">' + ctx.esc(msg) + '</div>' : '') +
     (w.showTime ? '<span class="rdr-time"></span>' : '') +
     (w.legend ? '<span class="rdr-leg"><b>Light</b><i style="background:linear-gradient(90deg,' + BOM_LEGEND.join(',') + ')"></i><b>Heavy</b></span>' : '') +
     '<span class="rdr-attr">Radar: Bureau of Meteorology · ' + ctx.esc(bomId(w)) + ' · ' + ctx.esc(w.bomRange || '128 km') + '</span></div>';
@@ -81,11 +81,12 @@ VenueScroller.addon({
   widgets: {
     radar: {
       label: 'Rain radar', uses: ['radar'],
-      defaults: { w: 46, h: 23, source: 'RainViewer', bomRadar: 71, bomRange: '128 km', bomKey: '', zoom: '7', frames: 6, speed: 0.7, opacity: 0.8, lat: '', lon: '', showTime: true, legend: true },
+      defaults: { w: 46, h: 23, source: 'RainViewer', bomRadar: 71, bomRange: '128 km', bomKey: '', bomZoom: 1, zoom: '7', frames: 6, speed: 0.7, opacity: 0.8, lat: '', lon: '', showTime: true, legend: true },
       fields: [
         ['source', 'Radar source', 'sel', ['RainViewer', 'BoM (own worker)']],
         ['bomRadar', 'BoM radar number (e.g. 71 = Sydney, Terrey Hills)', 'num'],
         ['bomRange', 'BoM radar range', 'sel', ['64 km', '128 km', '256 km', '512 km']],
+        ['bomZoom', 'BoM zoom in (1 = whole radar, 2 = twice as close, up to 4)', 'num'],
         ['bomKey', 'BoM radar key (same as the worker’s BOM_RADAR_KEY)', 'text'],
         ['zoom', 'RainViewer zoom (7 is closest)', 'sel', ['5', '6', '7']],
         ['frames', 'Frames in the loop (1–13)', 'num'],
@@ -155,7 +156,7 @@ VenueScroller.addon({
 .rdr { position: relative; overflow: hidden; border-radius: calc(var(--k) * 16px); background: #dfe6ea; }
 .w-radar { container-type: size; }
 .rdr-bom { background: #0b1626; }
-.rdr-sq { position: absolute; top: 0; bottom: 0; left: 50%; width: min(100cqw, 100cqh); transform: translateX(-50%); }
+.rdr-sq { position: absolute; top: 0; bottom: 0; left: 50%; width: min(100cqw, 100cqh); transform: translateX(-50%) scale(var(--z, 1)); }
 .rdr-sq img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .rdr-bf { transition: opacity .25s linear; }
 .rdr-over { position: absolute; inset: 0; background: rgba(11,22,38,.55); color: #fff; }

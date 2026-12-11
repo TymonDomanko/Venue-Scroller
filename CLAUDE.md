@@ -37,8 +37,8 @@ ADDONS.md           add-on author guide (public API)
 
 ## Still to do / unverified
 
-1. **Deploy the worker**: user needs to add repo secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `TFNSW_API_KEY`, then run the *Deploy data worker* Action. The workflow's shell steps (KV counter create/list parsing, URL extraction, config.js commit) were **not tested** — watch the first run.
-2. **Enable GitHub Pages** (Settings → Pages → main, root) if not done.
+1. ~~Deploy the worker~~ **Done (11 Dec 2026).** Live at `https://venue-scroller-data.tdomanko.workers.dev` (set in `js/config.js`), KV counter `COUNTER` created, `TFNSW_API_KEY` secret set. The Action redeploys on changes to `proxy/`. Not yet confirmed from a browser: `/status` and real Redfern departures.
+2. ~~Enable GitHub Pages~~ **Done**: pages builds are running.
 3. **Nothing has been tested against live APIs** (the dev sandbox couldn't reach them). Check with real data: Open-Meteo forecast/air-quality fields, ARPANSA XML parsing (`location[id]`, `index`, `status`), NSW AQ `get_Observations` body/fields, RainViewer tiles, and especially TfNSW `departure_mon` at Redfern (platform parsing from `location.disassembledName`, `transportation.id` direction letter H/R, `isRealtimeControlled`, cancellations via `properties.RealtimeTripStatus`).
 4. Line colours for T6 and regional lines (BMT, CCN, SCO, SHL, HUN) in `addons/trains.js` are approximate — confirm against Sydney Trains.
 5. Offered but not built: Wi-Fi card options (open/hidden network, hide password, bundle the QR library so it works offline); direction ("city-bound") filter for trains; more venue screens (emergency info, wayfinding, room board, photo slideshow, now/next).

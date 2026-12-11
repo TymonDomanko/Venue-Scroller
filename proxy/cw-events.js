@@ -80,6 +80,17 @@ export function parseSessions(html, ev) {
   return { sessions, room: room ? text(room[1]) : '' };
 }
 
+// "Approx. 60 minute runtime (no interval)", "Runtime: 1 hour 30 minutes", "approx 1hr 45min" -> minutes (0 if none)
+export function parseRuntime(html) {
+  const t = text(html);
+  const i = t.search(/run(?:ning)?\s*-?\s*time|duration/i);
+  if (i < 0) return 0;
+  const near = t.slice(Math.max(0, i - 60), i + 80);
+  const h = /(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b/i.exec(near), m = /(\d+)\s*(?:minutes?|mins?|m)\b/i.exec(near);
+  const total = Math.round((h ? +h[1] * 60 : 0) + (m ? +m[1] : 0));
+  return total >= 5 && total <= 600 ? total : 0;
+}
+
 // exhibition hours page: <p><strong>Fri 11 Dec 2026</strong><br> 2:30pm–8:30pm, last entry 7:30pm</p>  (closed days say "Closed")
 export function parseHoursPage(html) {
   const out = [], re = /<p[^>]*>\s*<strong[^>]*>([\s\S]*?)<\/strong>([\s\S]*?)<\/p>/g;
@@ -130,6 +141,7 @@ export async function loadEvents(fetchFn = fetch, opts = {}) {
       if (!r.ok) return;
       const html = await r.text(), x = parseSessions(html, e);
       if (x.room) e.room = x.room;
+      const rt = parseRuntime(html); if (rt) e.runtime = rt;
       if (x.sessions.length) { e.sessions = x.sessions; return; }
       const link = findHoursLink(html);
       if (!link) return;

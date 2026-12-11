@@ -1,6 +1,8 @@
-# Venue Scroller — notes for Claude Code
+# Roundabout (formerly Venue Scroller) — notes for Claude Code
 
 Digital signage for venues: a **screen** that cycles pages and a **controller** (screen maker) to build them. Static site on GitHub Pages (`https://tymondomanko.github.io/Venue-Scroller/`), plus an optional Cloudflare Worker for data that browsers can't fetch directly. Australian context (Sydney); write Australian English.
+
+**Name:** the app is now called Roundabout (picked 11 Dec 2026, logo = card carousel, `favicon.svg`). Internal identifiers keep the old name on purpose so nothing breaks: `window.VenueScroller` / `VenueScroller.addon`, IndexedDB + BroadcastChannel `venue-scroller`, worker `venue-scroller-data`, and the repo/Pages URLs.
 
 ## Layout
 

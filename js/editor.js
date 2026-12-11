@@ -421,7 +421,7 @@
         if (!Array.isArray(c.pages)) throw new Error('no pages');
         await VS.addBackup(S, 'Before restoring ' + f.name);
         await restore(c, f.name);
-      } catch (err) { status('That file isn\'t a Venue Scroller backup', 'bad'); }
+      } catch (err) { status('That file isn\'t a Roundabout backup', 'bad'); }
     };
 
     // --- save ---

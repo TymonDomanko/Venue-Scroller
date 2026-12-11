@@ -1,4 +1,4 @@
-/* Venue Scroller
+/* Roundabout
    Editor: white console, black ink, one signal-orange accent, Archivo.
    Stage: fixed 1920×1080 canvas scaled to fit; pages bring their own colours. */
 :root { --bg: #ffffff; --ink: #121212; --mute: #6b6b6b; --line: #e3e3e3; --soft: #f4f4f2; --acc: #ff4f00; --ok: #1f8a4c; --bad: #c62828; }

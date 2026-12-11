@@ -1,4 +1,4 @@
-/* Venue Scroller core — shared by the screen (index.html) and the controller (editor.html).
+/* Roundabout core — shared by the screen (index.html) and the controller (editor.html).
    Knows nothing about particular widgets: everything on a page comes from add-ons,
    including the built-in ones in addons/. See ADDONS.md for the add-on API. */
 (function () {

@@ -1,4 +1,4 @@
-# Writing Venue Scroller add-ons
+# Writing Roundabout add-ons
 
 An add-on is one JavaScript file that calls `VenueScroller.addon({...})`. It can add **widgets**, **page templates**, **live data** and **`{placeholders}`** for text. The built-in widgets work the same way, so read `addons/basics.js` and `addons/weather.js` for real examples, and copy `addons/example-rotator.js` to start.
 

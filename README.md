@@ -1,4 +1,4 @@
-# Venue Scroller
+# Roundabout
 
 Digital signage for a venue. A screen cycles through pages automatically, and you build those pages in a built-in screen maker.
 

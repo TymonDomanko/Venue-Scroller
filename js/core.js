@@ -236,7 +236,31 @@
     };
   }
   const toMin = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  // page.weather = { on, any, rainNow, rainDay, rainSoon, above, below, uv, wind }: show only when these hold (blank = not used)
+  const WX_RULES = [
+    ['rainNow', 'It is raining now', 'chk'], ['rainDay', 'Chance of rain today is at least (%)', 'num'], ['rainSoon', 'Chance of rain in the next 3 hours is at least (%)', 'num'],
+    ['above', 'Temperature is at or above (°C)', 'num'], ['below', 'Temperature is at or below (°C)', 'num'], ['uv', 'UV index is at or above', 'num'], ['wind', 'Wind is at or above (km/h)', 'num']
+  ];
+  function weatherState(p) {
+    const r = p.weather; if (!r || !r.on) return null;
+    const d = data.weather, w = d && d.wx, y = d && d.day, num = v => v === '' || v == null || isNaN(+v) ? null : +v, got = v => v != null && isFinite(v);
+    const t = [];
+    if (r.rainNow && w && got(w.precip)) t.push(w.precip > 0);
+    const rd = num(r.rainDay); if (rd != null && y && y.rain && got(y.rain.chance)) t.push(y.rain.chance >= rd);
+    const rs = num(r.rainSoon); if (rs != null && y && y.rain && got(y.rain.soon)) t.push(y.rain.soon >= rs);
+    const ab = num(r.above); if (ab != null && w && got(w.temp)) t.push(w.temp >= ab);
+    const be = num(r.below); if (be != null && w && got(w.temp)) t.push(w.temp <= be);
+    const uv = num(r.uv); if (uv != null && w && got(w.uv)) t.push(w.uv >= uv);
+    const wi = num(r.wind); if (wi != null && w && w.wind && got(w.wind.speed_kilometre)) t.push(w.wind.speed_kilometre >= wi);
+    return t; // [] = nothing to judge yet
+  }
+  function weatherOk(p) {
+    const t = weatherState(p);
+    if (!t || !t.length) return true; // no rules, or no weather data yet: show the page
+    return p.weather.any ? t.some(Boolean) : t.every(Boolean);
+  }
   function pageActive(p, cfg) {
+    if (!weatherOk(p)) return false;
     const s = p.schedule;
     if (!s || !s.on) return true;
     const n = venueNow((cfg || S || {}).venue);
@@ -327,6 +351,6 @@
     get config() { return S; }, set config(v) { S = v; },
     boot, normalise, sample, page, widget, store, chan,
     usedAssets, packBackup, unpackBackup, addBackup, downloadBackup,
-    ctx, posCSS, draw, fit, tick, refreshData, pageActive, scheduleText, takeover, loadFonts, BUILTIN_FONTS
+    ctx, posCSS, draw, fit, tick, refreshData, pageActive, weatherOk, WX_RULES, scheduleText, takeover, loadFonts, BUILTIN_FONTS
   };
 })();

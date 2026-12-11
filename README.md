@@ -92,6 +92,8 @@ The board fetches only while it's on screen, at most once a minute per station, 
 
 Each page can be set to show **only at certain times**: page settings → *When to show*. Pick days (none ticked = every day), a from/until time (overnight slots like 22:00–02:00 work), and an optional start and end date. Times use the venue's time zone. Pages outside their time are skipped, and if nothing is scheduled the screen says so and checks again every 30 seconds.
 
+Pages can also be hidden by the weather: page settings → *Weather rules* → *Only in certain weather*. Choose *all* or *any* of: raining now, chance of rain today, chance of rain in the next 3 hours, temperature at or above / at or below, UV index, and wind. Blank rules are ignored. It reads the same Open-Meteo feed as the weather page (refreshed every 10 minutes). If there's no weather data yet, the page shows rather than disappearing. Combines with the schedule: both must allow the page.
+
 ## The shared data worker
 
 One small Cloudflare Worker (`proxy/worker.js`) serves every venue's **measured** UV and air quality. It's optional: without it, those come from Open-Meteo's models. Weather and radar never use it.

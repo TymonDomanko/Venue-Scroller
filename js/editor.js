@@ -36,7 +36,7 @@
       $('#pages').innerHTML = S.pages.map((p, k) =>
         '<li class="' + (k === cur ? 'on' : '') + (p.enabled ? '' : ' off') + '" data-k="' + k + '">' +
         '<span class="sw" style="background:' + esc(p.bg) + ';color:' + esc(p.ink) + '">' + (k + 1) + '</span>' +
-        '<span class="nm">' + esc(p.name || 'Untitled') + '<small>' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s · ×' + p.mult + (p.enabled ? '' : ' · off') + (p.schedule && p.schedule.on ? ' · 🕑 ' + esc(VS.scheduleText(p)) : '') + '</small></span>' +
+        '<span class="nm">' + esc(p.name || 'Untitled') + '<small>' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s · ×' + p.mult + (p.enabled ? '' : ' · off') + (p.schedule && p.schedule.on ? ' · 🕑 ' + esc(VS.scheduleText(p)) : '') + (p.weather && p.weather.on ? ' · ☂ weather' : '') + '</small></span>' +
         '<span class="pb"><button data-a="up" title="Move up">↑</button><button data-a="dn" title="Move down">↓</button><button data-a="dup">Copy</button><button data-a="del" class="danger">Delete</button></span></li>').join('');
     }
     function renderStage() {
@@ -85,6 +85,17 @@
           '<p class="hint" id="schNow">' + esc(VS.scheduleText(p)) + ' · ' + (now ? 'showing now' : 'not showing right now') + ' (venue time)</p>' : '') +
         '</fieldset>';
     }
+    function weatherHTML(p) {
+      const wr = p.weather || {};
+      const on = VS.weatherOk(p);
+      return '<fieldset class="sched"><legend>Weather rules</legend>' +
+        '<label class="row" for="f-wx-on">Only in certain weather<input type="checkbox" id="f-wx-on" data-wx="on"' + (wr.on ? ' checked' : '') + '></label>' +
+        (wr.on ? '<label for="f-wx-any">Show the page when<select id="f-wx-any" data-wx="any"><option value="all"' + (wr.any ? '' : ' selected') + '>all of these are true</option><option value="any"' + (wr.any ? ' selected' : '') + '>any of these is true</option></select></label>' +
+          VS.WX_RULES.map(([k, label, kind]) => kind === 'chk' ? '<label class="row" for="f-wx-' + k + '">' + label + '<input type="checkbox" id="f-wx-' + k + '" data-wx="' + k + '"' + (wr[k] ? ' checked' : '') + '></label>' :
+            '<label for="f-wx-' + k + '">' + label + '<input type="number" step="any" id="f-wx-' + k + '" data-wx="' + k + '" value="' + esc(wr[k] == null ? '' : wr[k]) + '"></label>').join('') +
+          '<p class="hint" id="wxNow">Leave a rule blank to ignore it. ' + (on ? 'Passing now, or no weather data yet, so the page shows.' : 'Hidden by the weather right now.') + ' Uses the venue weather feed (updates every 10 minutes).</p>' : '') +
+        '</fieldset>';
+    }
     function renderInsp() {
       const p = page(), w = widget(), el = $('#insp');
       if (!p) { el.innerHTML = '<p class="hint">Add a page to start.</p>'; return; }
@@ -103,7 +114,7 @@
           field(p, ['name', 'Name', 'text']) +
           '<label for="f-mult">Time multiplier <b id="multOut">×' + p.mult + ' = ' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s</b><input id="f-mult" type="range" min="0.25" max="5" step="0.25" data-k="mult" value="' + p.mult + '"></label>' +
           field(p, ['enabled', 'Show this page', 'chk']) +
-          scheduleHTML(p) +
+          scheduleHTML(p) + weatherHTML(p) +
           field(p, ['bg', 'Background', 'color']) + field(p, ['ink', 'Text colour', 'color']) + field(p, ['accent', 'Accent', 'color']) +
           field(p, ['font', 'Font', 'sel', S.settings.fonts]) +
           '<h3 class="sub">Widgets on this page</h3>' +
@@ -158,6 +169,16 @@
         if (/^d\d$/.test(sk)) sc.days[+sk.slice(1)] = e.target.checked; else sc[sk] = e.target.value;
         changed(false);
         const n = $('#schNow'); if (n) n.textContent = VS.scheduleText(p) + ' · ' + (VS.pageActive(p, S) ? 'showing now' : 'not showing right now') + ' (venue time)';
+        return;
+      }
+      const wk = e.target.dataset.wx;
+      if (wk) {
+        const p = page(); snapshot();
+        const wr = p.weather = p.weather || { on: false, any: false };
+        const el = e.target, v = el.type === 'checkbox' ? el.checked : el.value;
+        if (wk === 'any') wr.any = v === 'any'; else wr[wk] = v;
+        changed(false);
+        if (wk === 'on') renderInsp(); else { const n = $('#wxNow'); if (n) n.textContent = 'Leave a rule blank to ignore it. ' + (VS.weatherOk(p) ? 'Passing now, or no weather data yet, so the page shows.' : 'Hidden by the weather right now.') + ' Uses the venue weather feed (updates every 10 minutes).'; }
         return;
       }
       const k = e.target.dataset.k; if (!k || e.target.dataset.img) return;

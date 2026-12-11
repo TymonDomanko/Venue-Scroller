@@ -33,7 +33,8 @@ VenueScroller.addon({
       if (window.QRCode) { try { new QRCode(q, { text: q.dataset.qr, width: size, height: size, colorDark: '#000', colorLight: '#fff', correctLevel: QRCode.CorrectLevel.M }); return; } catch (e) {} }
       q.textContent = 'QR';
     });
-    const wifiStr = v => { const e = s => String(s || '').replace(/([\\;,:"])/g, '\\$1'); return 'WIFI:T:WPA;S:' + e(v.wifiName) + ';P:' + e(v.wifiPass) + ';;'; };
+    const wifiOpen = w => w.security === 'Open (no password)';
+    const wifiStr = (v, w) => { const e = s => String(s || '').replace(/([\\;,:"])/g, '\\$1'); const open = wifiOpen(w || {}); return 'WIFI:T:' + (open ? 'nopass' : 'WPA') + ';S:' + e(v.wifiName) + ';' + (open ? '' : 'P:' + e(v.wifiPass) + ';') + (w && w.hidden ? 'H:true;' : '') + ';'; };
 
     return {
       text: {
@@ -64,8 +65,12 @@ VenueScroller.addon({
         }
       },
       wifi: {
-        label: 'Wi-Fi card', defaults: { w: 22, h: 10, size: 44, color: '' }, fields: [['size', 'Size (px)', 'num'], ['color', 'Colour', 'color']],
-        render: (w, ctx, p) => '<div class="wifi" ' + fs(w.size) + 'color:' + col(w, p) + '"><div class="qr" data-qr="' + ctx.esc(wifiStr(ctx.venue)) + '"></div><div><span class="k">Free Wi-Fi</span><div class="b">' + ctx.esc(ctx.venue.wifiName) + '</div><span class="k">Password</span><div class="b">' + ctx.esc(ctx.venue.wifiPass) + '</div></div></div>',
+        label: 'Wi-Fi card', defaults: { w: 22, h: 10, size: 44, color: '', security: 'Password (WPA)', hidden: false, hidePass: false },
+        fields: [['size', 'Size (px)', 'num'], ['security', 'Network type', 'sel', ['Password (WPA)', 'Open (no password)']], ['hidden', 'Hidden network (not broadcast)', 'chk'], ['hidePass', 'Hide password on screen (QR still joins)', 'chk'], ['color', 'Colour', 'color']],
+        render: (w, ctx, p) => {
+          const showPass = !wifiOpen(w) && !w.hidePass;
+          return '<div class="wifi" ' + fs(w.size) + 'color:' + col(w, p) + '"><div class="qr" data-qr="' + ctx.esc(wifiStr(ctx.venue, w)) + '"></div><div><span class="k">' + (wifiOpen(w) ? 'Free open Wi-Fi' : 'Free Wi-Fi') + '</span><div class="b">' + ctx.esc(ctx.venue.wifiName) + '</div>' + (w.hidden ? '<span class="k">Hidden network – scan to join</span>' : '') + (showPass ? '<span class="k">Password</span><div class="b">' + ctx.esc(ctx.venue.wifiPass) + '</div>' : '') + '</div></div>';
+        },
         mount: drawQR
       },
       qr: {

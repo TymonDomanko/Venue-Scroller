@@ -39,6 +39,7 @@
     if (!hit) throw new Error('No station found for “' + s + '”.');
     return (ids[s] = { id: hit.id, name: hit.name, coord: hit.coord });
   }
+  const LIMIT = 150; // departures asked for (TfNSW's default is 40, about an hour at a busy station)
   const EXCL = metro => '&excludedMeans=checkbox' + [4, 5, 7, 9, 11].concat(metro ? [] : [2]).map(m => '&exclMOT_' + m + '=1').join('');
   async function load(ctx, w) {
     const st = await resolve(ctx, w.station);
@@ -48,7 +49,7 @@
     c.loading = true;
     try {
       const j = await tf(ctx, 'departure_mon?outputFormat=rapidJSON&coordOutputFormat=EPSG%3A4326&mode=direct&type_dm=stop&name_dm=' + encodeURIComponent(st.id) +
-        '&departureMonitorMacro=true&TfNSWDM=true&version=10.2.1.42' + EXCL(w.metro));
+        '&departureMonitorMacro=true&TfNSWDM=true&version=10.2.1.42&limit=' + LIMIT + EXCL(w.metro));
       c.data = (j.stopEvents || []).map(e => {
         const t = e.transportation || {}, loc = e.location || {};
         const plat = (/Platform\s*(\w+)/i.exec(loc.disassembledName || loc.name || '') || [])[1] || (loc.properties && loc.properties.platformName) || '';
@@ -97,7 +98,8 @@
     const tt = travel(w, ctx), need = tt ? tt.min : 0;
     const lines = String(w.lines || '').toUpperCase().split(/[\s,]+/).filter(Boolean);
     const plats = String(w.platforms || '').split(/[\s,]+/).filter(Boolean);
-    let up = list.filter(d => mins(d) >= 0 && (!lines.length || lines.includes(d.line.toUpperCase())) && (!plats.length || plats.includes(String(d.plat))))
+    const ahead = +w.ahead > 0 ? +w.ahead : Infinity;
+    let up = list.filter(d => mins(d) >= 0 && mins(d) <= ahead && (!lines.length || lines.includes(d.line.toUpperCase())) && (!plats.length || plats.includes(String(d.plat))))
       .sort((a, b) => at(a) - at(b));
     const catchable = d => !need || mins(d) >= need;
     if (need && w.hideMissed !== false) up = up.filter(catchable);
@@ -120,7 +122,7 @@
       rows = up.filter(d => { const k = keyOf(d); if (seen.has(k)) return false; seen.add(k); return true; })
         .map(d => Object.assign({}, d, { next: follow ? up.find(x => x !== d && x.route === d.route && at(x) > at(d)) || null : null }));
     }
-    return { rows: rows.slice(0, 30), need, catchable };
+    return { rows: rows.slice(0, 80), need, catchable };
   }
   const whenHTML = d => d.cancelled ? '<b class="tr-can">Cancelled</b>' : mins(d) <= 0 ? '<b>Now</b>' : '<b>' + mins(d) + '<small> min</small></b>';
   const thenHTML = d => d.next ? '<span class="tr-then">then ' + (mins(d.next) <= 0 ? 'now' : mins(d.next) + ' min') + '</span>' : '';
@@ -202,7 +204,7 @@
     stopScroll(el);
     const age = c.at ? Math.round((Date.now() - c.at) / 60000) : 0;
     const note = c.err ? 'Couldn’t refresh, showing times from ' + age + ' min ago' : '';
-    if (!rows.length) { el.innerHTML = message(w, ctx, need ? 'No trains you can make in the next while.' : 'No trains in the next while.', name); return; }
+    if (!rows.length) { el.innerHTML = message(w, ctx, (need ? 'No trains you can make' : 'No trains') + (+w.ahead > 0 ? ' in the next ' + w.ahead + ' minutes.' : ' coming up.'), name); return; }
     el.innerHTML = boardHTML(w, ctx, '', rows.map((d, i) => rowHTML(d, i, ctx, need, catchable(d), i === 0)).join(''), name, note);
     sizeBoard(el, w);
     startScroll(el, w);
@@ -226,7 +228,7 @@
     widgets: {
       trains: {
         label: 'Train departures',
-        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', group: 'Every train', following: true, rows: 7, scroll: true, speed: 3, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, refresh: 60, size: 34 },
+        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', group: 'Every train', following: true, rows: 7, scroll: true, speed: 3, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, ahead: 120, refresh: 60, size: 34 },
         fields: [
           ['station', 'Station (name or stop ID)', 'text'],
           ['title', 'Heading', 'text'],
@@ -235,6 +237,7 @@
           ['rows', 'Rows on screen at once', 'num'],
           ['scroll', 'Scroll through the rest in a loop', 'chk'],
           ['speed', 'Scroll speed: seconds per row', 'num'],
+          ['ahead', 'Show trains up to this many minutes ahead (0 = as many as possible)', 'num'],
           ['travel', 'Travel time to the station (minutes, 0 = off)', 'num'],
           ['autoWalk', 'Or estimate the walk from the venue location', 'chk'],
           ['hideMissed', 'Hide trains you can’t get to in time', 'chk'],

@@ -65,7 +65,8 @@ The **Train departures** widget and page show the next trains from a station, li
 - **Rows on screen at once** (default 7) sets the text size. If there are more trains, the list **scrolls upwards at a constant speed in a seamless loop**, with a one-row gap after the last train before the list comes round again. Set the speed (seconds per row), or turn scrolling off. Give the page a time multiplier long enough for a full loop
 - **Show the following train**: "then 14 min" is always the next train on the **exact same route**: same line, same stopping pattern, same direction and destination (from TfNSW's route ID)
 - **Travel time to the station**: set the minutes, or tick *estimate the walk* to work it out from the venue's location (street distance at walking pace). Each train then shows **Leave now** or **Leave in X min**, and trains you can't get to in time are hidden (untick *Hide trains you can't get to* to show them greyed out as "Too late to catch")
-- **Include Sydney Metro**, number of rows (1–12), refresh interval (minimum 45 seconds)
+- **Show trains up to N minutes ahead** (default 120; 0 = as many as possible). The board asks TfNSW for up to 150 departures (its default is 40, about an hour at a busy station)
+- **Include Sydney Metro**, refresh interval (minimum 45 seconds)
 
 Data comes from the Transport for NSW Trip Planner API (open data, CC BY 4.0). That API doesn't allow browser requests and its key must be kept private, so departures go through the data worker, which adds the key:
 

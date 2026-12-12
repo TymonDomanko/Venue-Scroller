@@ -71,12 +71,12 @@ body.awake #player { cursor: default; }
 #layers .stage.t-slide { transition: opacity .8s ease, translate .8s ease; translate: 6% 0; }
 #layers .stage.t-slide.in { translate: 0 0; }
 #layers .stage.t-slide.out { translate: -6% 0; }
-#bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(255,255,255,.12); }
+#bar { z-index: 20; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(255,255,255,.12); }
 #bar i { display: block; height: 100%; width: 0; background: rgba(255,255,255,.75); }
-#pctl { position: absolute; right: 16px; bottom: 20px; display: flex; gap: 8px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+#pctl { z-index: 20; position: absolute; right: 16px; bottom: 20px; display: flex; gap: 8px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 body.awake #pctl { opacity: 1; pointer-events: auto; }
 #pctl button, #pctl a { background: rgba(0,0,0,.7); color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 8px 14px; text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; }
-#pEmpty { position: absolute; inset: 0; display: grid; place-content: center; color: #fff; font-size: 22px; gap: 10px; text-align: center; }
+#pEmpty { z-index: 20; position: absolute; inset: 0; display: grid; place-content: center; color: #fff; font-size: 22px; gap: 10px; text-align: center; }
 #pEmpty a { color: var(--acc); }
 
 /* ---------- editor ---------- */

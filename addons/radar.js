@@ -86,26 +86,58 @@ async function bomMapMount(el, w, ctx) {
   if (!isFinite(lat) || !isFinite(lon)) { say('Set the weather location in Venue & data to show radar.'); return; }
   const baseURL = ctx.addonSettings('radar').baseUrl || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   const map = el.querySelector('.rdr-map'), pin = el.querySelector('.rdr-pin');
+  el._busy = true; setTimeout(() => { el._busy = false; }, 20000);
   const home = toMerc(lat, lon);
   // view state lives only on screen: starts on the venue, the wheel zooms, dragging pans
   const v = el._bomView || (el._bomView = { z: Math.min(16, Math.max(3, +w.bomMapZoom || 9)), x: home[0], y: home[1] });
-  let frames = [];
+  let frames = [], gen = 0;
+  // Tiles load through a small queue (base map first, then newest frame back to oldest), each retried a few times,
+  // so a burst of requests doesn't get throttled. The new set is built hidden and swapped in only once it has loaded,
+  // so the map never blanks while tiles arrive. The screen waits on el._busy before showing this page.
+  const tileOk = (im, u) => new Promise(res => {
+    let n = 0, done = false;
+    const end = ok => { if (!done) { done = true; clearTimeout(to); res(ok); } };
+    const to = setTimeout(() => end(false), 12000);
+    im.onload = () => end(true);
+    im.onerror = () => { if (done) return; if (++n > 3) return end(false); setTimeout(() => { if (!done) im.src = u; }, 500 * n); };
+    im.src = u;
+  });
+  const loadSet = async set => {
+    const base = [...set.querySelectorAll('.rdr-l:not(.rdr-f) img')], layers = [...set.querySelectorAll('.rdr-f')].reverse();
+    const q = base.concat(...layers.map(l => [...l.querySelectorAll('img')]));
+    layers.forEach(l => { l._n = l.querySelectorAll('img').length; l._fail = 0; });
+    let at = 0;
+    const worker = async () => { while (at < q.length) { const im = q[at++], u = im.dataset.src; if (!(await tileOk(im, u))) { const l = im.closest('.rdr-f'); if (l) l._fail++; } } };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    // a frame with a tile missing is skipped (the last good frames stay), unless every frame is incomplete
+    const fl = layers.reverse();
+    fl.forEach(l => { if (l._fail) l.dataset.bad = 1; if (l._n && l._fail >= l._n) l.dataset.dead = 1; });
+    if (fl.length && fl.every(l => l.dataset.bad)) fl.forEach(l => { if (!l.dataset.dead) delete l.dataset.bad; });
+  };
   const paint = () => {
+    const my = ++gen;
     const W = el.clientWidth || 800, H = el.clientHeight || 450, res = 2 * MERC / (256 * 2 ** v.z);
-    const img = (u, p) => '<img alt="" draggable="false" src="' + ctx.esc(u) + '" style="left:' + p.left + 'px;top:' + p.top + 'px;width:' + (p.size + 0.5) + 'px;height:' + (p.size + 0.5) + 'px">';
+    const img = (u, p) => '<img alt="" draggable="false" data-src="' + ctx.esc(u) + '" style="left:' + p.left + 'px;top:' + p.top + 'px;width:' + (p.size + 0.5) + 'px;height:' + (p.size + 0.5) + 'px">';
     const n = 2 ** v.z, zt = Math.min(v.z, BOMT.max), g = BOMT.g[zt];
     const osm = bomCover(v.x, v.y, v.z, W, H, v.z, -MERC, MERC, n, n).map(p => img(baseURL.replace('{z}', v.z).replace('{x}', p.c).replace('{y}', p.r), p)).join('');
     const rain = g ? bomCover(v.x, v.y, v.z, W, H, zt, BOMT.x0, g[0], g[1], g[2]) : [];
-    map.innerHTML = '<div class="rdr-l' + (w.bomDim ? ' rdr-dim' : '') + '">' + osm + '</div>' +
+    const set = document.createElement('div');
+    set.className = 'rdr-set'; set.style.cssText = 'position:absolute;inset:0;visibility:hidden';
+    set.innerHTML = '<div class="rdr-l' + (w.bomDim ? ' rdr-dim' : '') + '">' + osm + '</div>' +
       frames.map((f, j) => '<div class="rdr-l rdr-f" data-k="' + j + '" style="opacity:0">' + rain.map(p => img(BOMT_URL + f + '/GoogleMapsCompatible_BoM/' + zt + '/' + p.r + '/' + p.c + '.png', p)).join('') + '</div>').join('');
-    // a frame whose tiles all fail to load (the newest is sometimes not ready yet) is skipped
-    map.querySelectorAll('.rdr-f').forEach(l => { const im = [...l.querySelectorAll('img')]; l._bad = 0; im.forEach(i => i.addEventListener('error', () => { if (++l._bad >= im.length) { l.dataset.bad = 1; l.style.opacity = 0; } })); });
-    if (pin) { pin.style.left = ((home[0] - v.x) / res + W / 2) + 'px'; pin.style.top = ((v.y - home[1]) / res + H / 2) + 'px'; }
-    kk = Math.min(kk, frames.length - 1); show();
+    map.appendChild(set);
+    el._busy = true;
+    loadSet(set).then(() => {
+      if (my !== gen || !el.isConnected) { set.remove(); return; }
+      map.querySelectorAll('.rdr-set').forEach(o => { if (o !== set) o.remove(); });
+      set.style.visibility = ''; set.classList.add('rdr-cur');
+      if (pin) { pin.style.left = ((home[0] - v.x) / res + W / 2) + 'px'; pin.style.top = ((v.y - home[1]) / res + H / 2) + 'px'; }
+      kk = Math.min(kk, frames.length - 1); show(); el._busy = false;
+    });
   };
   let kk = 0, hold = 0;
   const show = () => {
-    const layers = [...map.querySelectorAll('.rdr-f')], label = el.querySelector('.rdr-time');
+    const layers = [...map.querySelectorAll('.rdr-cur .rdr-f')], label = el.querySelector('.rdr-time');
     if (!layers.length) return;
     if (layers[kk] && layers[kk].dataset.bad) { for (let i = 0; i < layers.length; i++) { kk = (kk + layers.length - 1) % layers.length; if (!layers[kk].dataset.bad) break; } }
     const op = Math.max(0, Math.min(1, w.opacity === '' ? 0.8 : +w.opacity));
@@ -119,8 +151,8 @@ async function bomMapMount(el, w, ctx) {
       if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
       const f = (j.frames || []).slice(-Math.max(1, Math.min(9, +w.frames || 6)));
       if (f.join() !== frames.join()) { frames = f; kk = frames.length - 1; paint(); }
-      if (!frames.length) say('No recent BoM radar frames.'); else { const m = el.querySelector('.rdr-msg'); if (m) m.remove(); }
-    } catch (e) { if (!frames.length) say(e.message || String(e)); }
+      if (!frames.length) { say('No recent BoM radar frames.'); el._busy = false; } else { const m = el.querySelector('.rdr-msg'); if (m) m.remove(); }
+    } catch (e) { if (!frames.length) { say(e.message || String(e)); el._busy = false; } }
   };
   // controls: wheel zoom, drag to pan (no buttons)
   // repaint at most once per animation frame, so dragging doesn't rebuild every tile on each pointer event
@@ -224,6 +256,8 @@ VenueScroller.addon({
         const map = el.querySelector('.rdr-map');
         map.innerHTML = '<div class="rdr-l">' + tiles((z, x, y) => baseURL.replace('{z}', z).replace('{x}', x).replace('{y}', y)) + '</div>' +
           frames.map((f, k) => '<div class="rdr-l rdr-f" data-k="' + k + '" style="opacity:0">' + tiles((z, x, y) => m.host + f.path + '/256/' + z + '/' + x + '/' + y + '/2/1_1.png') + '</div>').join('');
+        // a tile that fails is tried again a couple of times
+        map.querySelectorAll('img').forEach(im => { let n = 0; const u = im.src; im.addEventListener('error', () => { if (++n <= 2) setTimeout(() => { im.src = u; }, 700 * n); }); });
         const layers = map.querySelectorAll('.rdr-f'), label = el.querySelector('.rdr-time');
         const op = Math.max(0, Math.min(1, w.opacity === '' ? 0.8 : +w.opacity));
         let k = frames.length - 1;

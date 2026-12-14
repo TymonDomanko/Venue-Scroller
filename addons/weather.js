@@ -125,7 +125,8 @@
     if (!pos) return;
     if (!cfg.proxy) throw new Error('no data worker');
     try {
-      if (!aqSites) aqSites = await getJSON('aq', 'get_SiteDetails');
+      if (!aqSites) { try { aqSites = JSON.parse(localStorage.getItem('vs-aqsites')); } catch (e) {} }
+      if (!aqSites) { aqSites = await getJSON('aq', 'get_SiteDetails'); try { localStorage.setItem('vs-aqsites', JSON.stringify(aqSites)); } catch (e) {} } // station list rarely changes
       // the published guide has lat/lon swapped in places, so accept either
       const pts = aqSites.map(s => {
         let la = +s.Latitude, lo = +s.Longitude;
@@ -186,7 +187,7 @@
       loadUV(pos).catch(() => modelUV()),
       loadAQ(pos).catch(() => modelAQ(pos).catch(e => { live.errors.aq = String(e.message || e); live.aq = null; }))
     ]);
-    live.at = Date.now();
+    live.at = Date.now(); live.pos = pos.lat + ',' + pos.lon + ',' + (cfg.key ? 'k' : '') + (cfg.proxy || '');
     try { localStorage.setItem('vs-live', JSON.stringify(live)); } catch (e) {}
   }
 
@@ -485,10 +486,15 @@
     version: '1.0.0',
     // publishes ctx.data('weather') every 10 minutes for any widget to use
     data: {
-      id: 'weather', every: 600,
+      id: 'weather', every: 600, always: true, cache: false, // always: page weather rules and {temp} read it too; keeps its own cache (vs-live)
       async fetch(ctx) {
         const st = ctx.addonSettings('weather');
         configure({ lat: ctx.venue.lat, lon: ctx.venue.lon, geohash: ctx.venue.geohash, proxy: ctx.venue.proxy || ctx.sharedProxy, key: st.openMeteoKey });
+        // another tab (or an earlier load) fetched this a moment ago: reuse it
+        try {
+          const s = JSON.parse(localStorage.getItem('vs-live')), want = cfg.lat + ',' + cfg.lon + ',' + (cfg.key ? 'k' : '') + (cfg.proxy || '');
+          if (s && s.at && s.pos === want && Date.now() - s.at < 540000) { Object.assign(live, s); return live; }
+        } catch (e) {}
         await refresh(); return live;
       }
     },

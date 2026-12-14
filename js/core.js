@@ -51,13 +51,42 @@
   // ---------------- shared data (from add-on data providers) ----------------
   const data = {}, subs = new Set(), timers = {};
   function setData(id, v) { data[id] = v; subs.forEach(f => { try { f(id, v); } catch (e) { console.error(e); } }); }
+  // A provider only polls while some widget in the setup reads its data (or it says `always`, like weather,
+  // which page rules and {temp} also read). Fresh results are kept in localStorage, so a reload, a Save or a
+  // second tab in this browser reuses them instead of fetching again; other tabs get new data via the storage event.
+  const DKEY = 'vs-d-';
+  function needed(id, p) {
+    if (p.always) return true;
+    return !!S && S.pages.some(pg => pg.widgets.some(w => {
+      const d = widgets[w.type]; if (!d) return false;
+      try { return (typeof d.uses === 'function' ? d.uses(w) : d.uses || []).includes(id); } catch (e) { return false; }
+    }));
+  }
+  const provSig = (id, p) => { const v = (S && S.venue) || {}; try { return JSON.stringify([v.lat, v.lon, v.proxy || '', (window.VS_CONFIG && window.VS_CONFIG.sharedProxy) || '', p.sig ? p.sig(ctx()) : '']); } catch (e) { return ''; } };
   function startProviders() {
     for (const [id, p] of Object.entries(providers)) {
       if (timers[id]) continue;
-      const run = async () => { try { const v = await p.fetch(ctx()); if (v !== undefined) setData(id, v); } catch (e) { console.warn('Data "' + id + '" failed:', e); } };
-      run(); timers[id] = setInterval(run, Math.max(30, +p.every || 600) * 1000);
+      const every = Math.max(30, +p.every || 600) * 1000;
+      const run = async () => {
+        if (!needed(id, p)) return;
+        const sig = provSig(id, p), cached = p.cache === false ? null : ls.get(DKEY + id);
+        if (cached && cached.sig === sig && cached.v !== undefined) {
+          if (data[id] === undefined) setData(id, cached.v); // show the last reading straight away, even if it's due a refresh
+          if (Date.now() - cached.at < every * 0.9) return;
+        }
+        try {
+          const v = await p.fetch(ctx());
+          if (v !== undefined) { setData(id, v); if (p.cache !== false) ls.set(DKEY + id, { at: Date.now(), sig, v }); }
+        } catch (e) { console.warn('Data "' + id + '" failed:', e); }
+      };
+      run(); timers[id] = setInterval(run, every);
     }
   }
+  window.addEventListener('storage', e => {
+    if (!e.key || e.key.indexOf(DKEY) !== 0 || !e.newValue) return;
+    const id = e.key.slice(DKEY.length), p = providers[id]; if (!p || p.cache === false) return;
+    try { const c = JSON.parse(e.newValue); if (c && c.sig === provSig(id, p) && c.v !== undefined) setData(id, c.v); } catch (er) {}
+  });
   function restartProviders() { Object.values(timers).forEach(clearInterval); for (const k in timers) delete timers[k]; startProviders(); }
 
   // ---------------- config ----------------

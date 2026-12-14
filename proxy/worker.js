@@ -44,6 +44,8 @@ const ROUTES = [
 ];
 const CACHE_FOR = { tfnsw_departure_mon: 30, tfnsw_stop_finder: 86400 };
 const CACHE_SECONDS = 300;
+// NSW air quality: the station list hardly ever changes, and observations are hourly
+const cacheSeconds = (u, isTf) => isTf ? CACHE_FOR['tfnsw_' + u.pathname.split('/').pop()] || 30 : u.pathname === '/aq/get_SiteDetails' ? 86400 : u.pathname.startsWith('/aq/') ? 600 : CACHE_SECONDS;
 const FLUSH_EVERY = 25;            // write the shared counter to KV every N requests per instance
 
 let local = { day: '', count: 0, unflushed: 0, known: 0 };
@@ -252,7 +254,7 @@ export async function handle(request, env = {}, ctx = null) {
   if (!target) return json({ error: 'Not found' }, 404, c.headers);
   const isTf = target.startsWith('https://api.transport.nsw.gov.au/');
   if (isTf && !env.TFNSW_API_KEY) return json({ error: 'This data worker has no Transport for NSW key, so train times are unavailable.' }, 503, c.headers);
-  const cacheFor = isTf ? CACHE_FOR['tfnsw_' + u.pathname.split('/').pop()] || 30 : CACHE_SECONDS;
+  const cacheFor = cacheSeconds(u, isTf);
   if (request.method !== 'GET' && !(request.method === 'POST' && target.includes('airquality.nsw.gov.au'))) return json({ error: 'Method not allowed' }, 405, c.headers);
 
   if (env.RATE_LIMITER) {

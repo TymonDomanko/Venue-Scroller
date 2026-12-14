@@ -47,6 +47,10 @@ VenueScroller.addon({
     id: 'tides', every: 900,    // seconds between fetches
     async fetch(ctx) { return { /* … */ }; }
   },
+  // Fetching is on demand: a provider only runs while a widget lists its id in `uses` (an array, or w => ids).
+  // Optional: always: true (run even with no widget, e.g. if you feed vars or page rules),
+  // cache: false (you cache it yourself), sig: ctx => string (extra settings that make cached data stale).
+  // Results are kept in localStorage, so reloads and other tabs reuse them until about `every` seconds old.
 
   vars: { tide: ctx => 'High 3:42 pm' },   // optional: {tide} in any text widget
   css: '.my-class { … }',                  // optional: styles, added once

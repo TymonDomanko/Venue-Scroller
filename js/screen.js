@@ -9,16 +9,36 @@
   const pages = () => S.pages.filter(p => p.enabled && (p.widgets || []).length && VS.pageActive(p, S));
   const durOf = p => Math.max(2, S.settings.base * (+p.mult || 1)) * 1000;
 
+  // The next page is drawn (invisibly) a little before its turn, so its images and radar tiles are loaded when it fades in.
+  let prep = null;
+  const PRELOAD_MAX = 15000, WAIT_MAX = 8000;
+  function stageFor(p) {
+    const st = document.createElement('div');
+    st.className = 'stage t-' + S.settings.transition;
+    box.appendChild(st);
+    VS.draw(st, p);
+    VS.fit(box, st);
+    return st;
+  }
+  function drop() { if (prep) { prep.st.remove(); prep = null; } }
+  function ahead() {
+    if (list.length < 2) return;
+    const p = list[(i + 1) % list.length];
+    if (prep && prep.id === p.id) return;
+    drop(); prep = { id: p.id, st: stageFor(p) };
+  }
+  // still loading: an image that hasn't finished, or a widget that flags itself busy (the BoM radar fetching its tiles)
+  const loading = st => Array.from(st.querySelectorAll('img')).some(im => !im.complete) || Array.from(st.querySelectorAll('*')).some(e => e._busy);
+
   function show(n, resume) {
     list = pages();
     $('#pEmpty').hidden = !!list.length;
     if (!list.length) { box.innerHTML = ''; cur = null; dur = 30000; t0 = Date.now(); return; }
     i = (n + list.length) % list.length;
-    const p = list[i], st = document.createElement('div');
-    st.className = 'stage t-' + S.settings.transition;
-    box.appendChild(st);
-    VS.draw(st, p);
-    VS.fit(box, st);
+    const p = list[i];
+    let st;
+    if (prep && prep.id === p.id) { st = prep.st; prep = null; VS.tick(st); } // already drawn and loaded in the background
+    else { drop(); st = stageFor(p); }
     requestAnimationFrame(() => requestAnimationFrame(() => st.classList.add('in')));
     const old = cur; cur = st;
     if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 900); }
@@ -70,13 +90,19 @@
     const el = paused ? pausedAt : Date.now() - t0;
     bar.style.width = Math.min(100, el / dur * 100) + '%';
     bar.parentElement.hidden = !S.settings.bar;
-    if (!paused && el >= dur) show(i + 1);
+    if (!paused && !prep && list.length > 1 && el >= dur - Math.min(PRELOAD_MAX, dur * 0.6)) ahead();
+    if (!paused && el >= dur) {
+      // hold the current page (up to a few seconds) until the next one has finished loading
+      const nx = list[(i + 1) % list.length];
+      if (!(prep && nx && prep.id === nx.id && loading(prep.st) && el < dur + WAIT_MAX)) show(i + 1);
+    }
     else if (!paused && list[i] && !VS.pageActive(list[i], S) && el > 2000) show(i + 1); // its time slot just ended
     if (list[i] && Date.now() - lastPos > 2000) { lastPos = Date.now(); VS.ls.set('vs-pos', { id: list[i].id, el, at: lastPos }); }
   }
   function restart(keep) {
     const id = list[i] && list[i].id, el = Date.now() - t0;
     list = pages();
+    drop();
     const k = keep ? list.findIndex(p => p.id === id) : -1;
     show(k >= 0 ? k : 0, k >= 0 ? Math.min(el, durOf(list[k]) - 1000) : 0);
   }
@@ -88,7 +114,7 @@
   show(n0, e0);
   setInterval(frame, 200);
   setInterval(() => { if (cur) VS.tick(cur); Object.values(ovs).forEach(o => o.st && VS.tick(o.st)); }, 1000);
-  VS.subscribe(id => { if (cur) VS.refreshData(cur, id); Object.values(ovs).forEach(o => o.st && VS.refreshData(o.st, id)); });
+  VS.subscribe(id => { if (cur) VS.refreshData(cur, id); if (prep) VS.refreshData(prep.st, id); Object.values(ovs).forEach(o => o.st && VS.refreshData(o.st, id)); });
   window.addEventListener('resize', () => { if (cur) VS.fit(box, cur); Object.values(ovs).forEach(o => o.st && VS.fit(o.el, o.st)); });
 
   // the controller saved in this browser: pick up the new setup straight away

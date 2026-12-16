@@ -1,7 +1,7 @@
 /* Add-on: "Surf cam" — a live beach webcam still that refreshes, plus an optional swell strip
    (wave height, period, direction, sea temperature from Open-Meteo Marine, CC BY 4.0, free non-commercial).
    Load in the screen maker under Add-ons:  addons/surfcam.js
-   Defaults to North Bondi SLSC "Surf Watch South" (https://northbondisurfclub.com/webcam/). */
+   Live stream mode embeds the club's IPCamLive player (the club must allow the site's domain). Defaults to North Bondi SLSC "Surf Watch South" (https://northbondisurfclub.com/webcam/). */
 (function () {
   var VS = window.VenueScroller;
   var DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -30,11 +30,13 @@
     widgets: {
       surfcam: {
         label: 'Surf cam',
-        defaults: { w: 30, h: 17, image: '', every: 60, strip: true, lat: -33.8915, lon: 151.2767, caption: 'North Bondi, live', fit: 'cover', color: '' },
+        defaults: { w: 30, h: 17, mode: 'Live stream (IPCamLive)', alias: '687a39cf71c58', image: '', every: 60, strip: true, lat: -33.8915, lon: 151.2767, caption: 'North Bondi, live', fit: 'cover', color: '' },
         fields: [
-          ['image', 'Camera image address', 'text'],
-          ['every', 'Refresh every (seconds)', 'num'],
-          ['fit', 'Picture fit', 'sel', ['cover', 'contain']],
+          ['mode', 'Camera source', 'sel', ['Live stream (IPCamLive)', 'Still image']],
+          ['alias', 'IPCamLive camera ID (South = 687a39cf71c58, North = 669243ec21d29)', 'text', null, function (w) { return w.mode !== 'Still image'; }],
+          ['image', 'Camera image address', 'text', null, function (w) { return w.mode === 'Still image'; }],
+          ['every', 'Refresh every (seconds)', 'num', null, function (w) { return w.mode === 'Still image'; }],
+          ['fit', 'Picture fit', 'sel', ['cover', 'contain'], function (w) { return w.mode === 'Still image'; }],
           ['caption', 'Caption (blank for none)', 'text'],
           ['strip', 'Show swell strip', 'chk'],
           ['lat', 'Latitude (swell)', 'num', null, function (w) { return w.strip; }],
@@ -43,15 +45,20 @@
         ],
         uses: function (w) { return w.strip ? ['surf'] : []; },
         render: function (w, ctx, page) {
-          var src = url(w);
-          var img = src
+          var live = w.mode !== 'Still image';
+          var src = live ? '' : url(w);
+          var img = live
+            ? (String(w.alias || '').trim()
+              ? '<iframe class="sc-img" allow="autoplay" referrerpolicy="origin" scrolling="no" style="border:0" src="https://g3.ipcamlive.com/player/player.php?alias=' + encodeURIComponent(String(w.alias).trim()) + '&autoplay=1&mute=1&disablevideocontrols=1&skin=white"></iframe>'
+              : '<div class="sc-none">Add the IPCamLive camera ID in settings</div>')
+            : src
             ? '<img class="sc-img" alt="" referrerpolicy="no-referrer" style="object-fit:' + ctx.esc(w.fit === 'contain' ? 'contain' : 'cover') + '" src="' + ctx.esc(src) + '">'
             : '<div class="sc-none">Add the camera image address in settings</div>';
           return '<div class="sc" style="color:' + ctx.esc(w.color || page.ink) + '">' + img +
             (w.caption ? '<div class="sc-cap" data-fs="30">' + ctx.esc(w.caption) + '</div>' : '') + strip(w, ctx) + '</div>';
         },
         tick: function (el, w) {
-          var img = el.querySelector('.sc-img');
+          var img = el.querySelector('img.sc-img');
           var every = Math.max(10, +w.every || 60) * 1000;
           if (!img || Date.now() - (+el.dataset.t || 0) < every) return;
           el.dataset.t = Date.now();

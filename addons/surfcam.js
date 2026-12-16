@@ -20,6 +20,11 @@
       v.play().catch(function () {});
     });
   }
+  var CAMS = {
+    'North Bondi: Surf Watch South': 'https://s116.ipcamlive.com/streams/74jpxztxm5qs9uojl/stream.m3u8',
+    'North Bondi: Surf Watch North': 'https://s126.ipcamlive.com/streams/7ec9awuenteoxidkm/stream.m3u8'
+  };
+  function streamOf(w) { return CAMS[w.camera] || String(w.stream || '').trim(); }
   var DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   function dir(d) { return d == null ? '' : DIRS[Math.round(((+d % 360) + 360) % 360 / 22.5) % 16]; }
   function n1(v) { return v == null || isNaN(v) ? '–' : (Math.round(v * 10) / 10).toString(); }
@@ -46,10 +51,11 @@
     widgets: {
       surfcam: {
         label: 'Surf cam',
-        defaults: { w: 30, h: 17, mode: 'Live video (HLS)', stream: 'https://s116.ipcamlive.com/streams/74jpxztxm5qs9uojl/stream.m3u8', image: '', every: 60, strip: true, lat: -33.8915, lon: 151.2767, caption: 'North Bondi, live', fit: 'cover', color: '' },
+        defaults: { w: 30, h: 17, mode: 'Live video (HLS)', camera: 'North Bondi: Surf Watch South', stream: '', image: '', every: 60, strip: true, lat: -33.8915, lon: 151.2767, caption: 'North Bondi, live', fit: 'cover', color: '' },
         fields: [
           ['mode', 'Camera source', 'sel', ['Live video (HLS)', 'Still image']],
-          ['stream', 'Stream address (.m3u8)', 'text', null, function (w) { return w.mode !== 'Still image'; }],
+          ['camera', 'Camera', 'sel', Object.keys(CAMS).concat(['Custom stream address']), function (w) { return w.mode !== 'Still image'; }],
+          ['stream', 'Stream address (.m3u8)', 'text', null, function (w) { return w.mode !== 'Still image' && !CAMS[w.camera]; }],
           ['image', 'Camera image address', 'text', null, function (w) { return w.mode === 'Still image'; }],
           ['every', 'Refresh every (seconds)', 'num', null, function (w) { return w.mode === 'Still image'; }],
           ['fit', 'Picture fit', 'sel', ['cover', 'contain']],
@@ -64,7 +70,7 @@
           var live = w.mode !== 'Still image';
           var src = live ? '' : url(w);
           var img = live
-            ? (String(w.stream || '').trim()
+            ? (streamOf(w)
               ? '<video class="sc-img" muted playsinline autoplay style="object-fit:' + ctx.esc(w.fit === 'contain' ? 'contain' : 'cover') + '"></video>'
               : '<div class="sc-none">Add the stream address in settings</div>')
             : src
@@ -75,7 +81,7 @@
         },
         mount: function (el, w) {
           var v = el.querySelector('video.sc-img');
-          if (v && w.stream) play(v, String(w.stream).trim());
+          if (v && streamOf(w)) play(v, streamOf(w));
         },
         tick: function (el, w) {
           var v = el.querySelector('video.sc-img');

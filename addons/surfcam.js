@@ -1,9 +1,25 @@
 /* Add-on: "Surf cam" — a live beach webcam still that refreshes, plus an optional swell strip
    (wave height, period, direction, sea temperature from Open-Meteo Marine, CC BY 4.0, free non-commercial).
    Load in the screen maker under Add-ons:  addons/surfcam.js
-   Live stream mode embeds the club's IPCamLive player (the club must allow the site's domain). Defaults to North Bondi SLSC "Surf Watch South" (https://northbondisurfclub.com/webcam/). */
+   Live video mode plays an HLS (.m3u8) stream; the stream address is a setting. Defaults to North Bondi SLSC "Surf Watch South" (https://northbondisurfclub.com/webcam/). */
 (function () {
   var VS = window.VenueScroller;
+  var BASE = (document.currentScript && document.currentScript.src || '').replace(/addons\/[^\/]*$/, '');
+  var hlsLoad;
+  function loadHls() {   // hls.js is only needed for HLS video in browsers other than Safari; loaded once, on demand
+    if (window.Hls) return Promise.resolve();
+    return hlsLoad || (hlsLoad = new Promise(function (ok, no) { var s = document.createElement('script'); s.src = BASE + 'js/hls.light.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }));
+  }
+  function play(v, src) {
+    if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src; v.play().catch(function () {}); return; }
+    loadHls().then(function () {
+      if (!window.Hls || !Hls.isSupported()) return;
+      var h = new Hls({ liveSyncDurationCount: 3, maxBufferLength: 10 });
+      v._hls = h; h.loadSource(src); h.attachMedia(v);
+      h.on(Hls.Events.ERROR, function (e, d) { if (d.fatal) { if (d.type === Hls.ErrorTypes.NETWORK_ERROR) h.startLoad(); else h.recoverMediaError(); } });
+      v.play().catch(function () {});
+    });
+  }
   var DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   function dir(d) { return d == null ? '' : DIRS[Math.round(((+d % 360) + 360) % 360 / 22.5) % 16]; }
   function n1(v) { return v == null || isNaN(v) ? '–' : (Math.round(v * 10) / 10).toString(); }
@@ -30,13 +46,13 @@
     widgets: {
       surfcam: {
         label: 'Surf cam',
-        defaults: { w: 30, h: 17, mode: 'Live stream (IPCamLive)', alias: '687a39cf71c58', image: '', every: 60, strip: true, lat: -33.8915, lon: 151.2767, caption: 'North Bondi, live', fit: 'cover', color: '' },
+        defaults: { w: 30, h: 17, mode: 'Live video (HLS)', stream: 'https://s116.ipcamlive.com/streams/74jpxztxm5qs9uojl/stream.m3u8', image: '', every: 60, strip: true, lat: -33.8915, lon: 151.2767, caption: 'North Bondi, live', fit: 'cover', color: '' },
         fields: [
-          ['mode', 'Camera source', 'sel', ['Live stream (IPCamLive)', 'Still image']],
-          ['alias', 'IPCamLive camera ID (South = 687a39cf71c58, North = 669243ec21d29)', 'text', null, function (w) { return w.mode !== 'Still image'; }],
+          ['mode', 'Camera source', 'sel', ['Live video (HLS)', 'Still image']],
+          ['stream', 'Stream address (.m3u8)', 'text', null, function (w) { return w.mode !== 'Still image'; }],
           ['image', 'Camera image address', 'text', null, function (w) { return w.mode === 'Still image'; }],
           ['every', 'Refresh every (seconds)', 'num', null, function (w) { return w.mode === 'Still image'; }],
-          ['fit', 'Picture fit', 'sel', ['cover', 'contain'], function (w) { return w.mode === 'Still image'; }],
+          ['fit', 'Picture fit', 'sel', ['cover', 'contain']],
           ['caption', 'Caption (blank for none)', 'text'],
           ['strip', 'Show swell strip', 'chk'],
           ['lat', 'Latitude (swell)', 'num', null, function (w) { return w.strip; }],
@@ -48,16 +64,22 @@
           var live = w.mode !== 'Still image';
           var src = live ? '' : url(w);
           var img = live
-            ? (String(w.alias || '').trim()
-              ? '<iframe class="sc-img" allow="autoplay" referrerpolicy="origin" scrolling="no" style="border:0" src="https://g3.ipcamlive.com/player/player.php?alias=' + encodeURIComponent(String(w.alias).trim()) + '&autoplay=1&mute=1&disablevideocontrols=1&skin=white"></iframe>'
-              : '<div class="sc-none">Add the IPCamLive camera ID in settings</div>')
+            ? (String(w.stream || '').trim()
+              ? '<video class="sc-img" muted playsinline autoplay style="object-fit:' + ctx.esc(w.fit === 'contain' ? 'contain' : 'cover') + '"></video>'
+              : '<div class="sc-none">Add the stream address in settings</div>')
             : src
             ? '<img class="sc-img" alt="" referrerpolicy="no-referrer" style="object-fit:' + ctx.esc(w.fit === 'contain' ? 'contain' : 'cover') + '" src="' + ctx.esc(src) + '">'
             : '<div class="sc-none">Add the camera image address in settings</div>';
           return '<div class="sc" style="color:' + ctx.esc(w.color || page.ink) + '">' + img +
             (w.caption ? '<div class="sc-cap" data-fs="30">' + ctx.esc(w.caption) + '</div>' : '') + strip(w, ctx) + '</div>';
         },
+        mount: function (el, w) {
+          var v = el.querySelector('video.sc-img');
+          if (v && w.stream) play(v, String(w.stream).trim());
+        },
         tick: function (el, w) {
+          var v = el.querySelector('video.sc-img');
+          if (v && v.paused && v.readyState > 0) v.play().catch(function () {});
           var img = el.querySelector('img.sc-img');
           var every = Math.max(10, +w.every || 60) * 1000;
           if (!img || Date.now() - (+el.dataset.t || 0) < every) return;
@@ -93,7 +115,7 @@
       }
     },
     css: '.sc{position:relative;width:100%;height:100%;overflow:hidden;border-radius:calc(var(--k)*14px);background:#0b2233;font-weight:700}' +
-      '.sc-img{position:absolute;inset:0;width:100%;height:100%}' +
+      '.sc-img{background:#000;position:absolute;inset:0;width:100%;height:100%}' +
       '.sc-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:.7;font-size:calc(var(--k)*30px)}' +
       '.sc-cap{position:absolute;left:calc(var(--k)*20px);top:calc(var(--k)*14px);font-size:calc(var(--k)*30px);color:#fff;text-shadow:0 1px 6px #000a}' +
       '.sc-strip{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-around;gap:calc(var(--k)*16px);padding:calc(var(--k)*14px) calc(var(--k)*20px);background:linear-gradient(transparent,#000b);color:#fff}' +

@@ -155,6 +155,7 @@ addons/radar.js        built-in Rain radar (RainViewer)
 addons/trains.js       built-in Sydney Trains departures (Transport for NSW)
 js/config.js           site settings (shared data worker address)
 addons/example-rotator.js   example add-on to copy
+addons/surfcam.js   optional add-on (load by URL): live beach webcam still + Open-Meteo swell strip
 css/app.css
 proxy/                 shared data worker (Cloudflare Worker, or Node for self-hosting)
 ```

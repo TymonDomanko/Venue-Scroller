@@ -25,7 +25,8 @@
     if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src; v.play().catch(function () {}); return; }
     loadHls().then(function () {
       if (!window.Hls || !Hls.isSupported()) return;
-      var h = new Hls({ liveSyncDurationCount: 3, maxBufferLength: 10 });
+      // stay several segments behind the live edge (about 9 s) so short network stalls don't make the picture stutter
+      var h = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 6, liveMaxLatencyDurationCount: 14, maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 10, maxBufferHole: 0.5, nudgeMaxRetry: 10, enableWorker: true });
       v._hls = h; h.loadSource(src); h.attachMedia(v);
       h.on(Hls.Events.ERROR, function (e, d) { if (d.fatal) { if (d.type === Hls.ErrorTypes.NETWORK_ERROR) h.startLoad(); else h.recoverMediaError(); } });
       v.play().catch(function () {});

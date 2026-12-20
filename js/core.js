@@ -370,6 +370,8 @@
     });
     return k;
   }
+  // a widget's hold(el, w, ctx) -> true asks the screen to keep the page up past its time (e.g. the train board finishing a scroll)
+  function holdPage(stage) { let r = false; const c = ctx(); each(stage, (el, w, d) => { if (d.hold) try { if (d.hold(el, w, c)) r = true; } catch (e) {} }); return r; }
   function tick(stage) { const c = ctx(); each(stage, (el, w, d) => { if (d.tick) try { d.tick(el, w, c); } catch (e) {} }); }
   // re-render widgets that use a data id when it changes
   function refreshData(stage, id) {
@@ -389,6 +391,6 @@
     get config() { return S; }, set config(v) { S = v; },
     boot, normalise, sample, page, widget, store, chan,
     usedAssets, packBackup, unpackBackup, addBackup, downloadBackup,
-    ctx, posCSS, draw, fit, tick, refreshData, pageActive, weatherOk, WX_RULES, scheduleText, takeover, overlays, TAKE_STYLES, loadFonts, BUILTIN_FONTS
+    ctx, posCSS, draw, fit, tick, refreshData, pageActive, weatherOk, WX_RULES, scheduleText, takeover, holdPage, overlays, TAKE_STYLES, loadFonts, BUILTIN_FONTS
   };
 })();

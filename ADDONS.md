@@ -35,6 +35,7 @@ VenueScroller.addon({
       mount(el, w, ctx) {},     // optional: after the HTML is on the page
       tick(el, w, ctx) {},      // optional: every second while showing
       takeover(w, ctx) { return false; },  // optional: return true to make the screen show this widget's page and hold it there (and add a takeStyle select field to let users overlay instead)
+      hold(el, w, ctx) { return false; },  // optional: return true to keep the page on screen past its time (capped at 30 min)
       brief(w, ctx) { return 'text'; }    // optional: one line of text, used when the user picks the Ticker take-over style
     }
   },

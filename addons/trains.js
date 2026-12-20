@@ -171,7 +171,7 @@
   // scroll the list upwards at a constant speed and loop seamlessly, with a one-row gap after the last train
   function stopScroll(el) {
     clearTimeout(el._cycT);
-    if (el._anim) { el._ran = (el._ran || 0) + Math.max(0, (el._anim.currentTime || 0) - (el._off || 0)); el._progress = el._anim.effect && el._anim.currentTime != null ? (el._anim.currentTime % el._dur) / el._dur : 0; el._anim.cancel(); el._anim = null; }
+    if (el._anim) { el._progress = el._anim.effect && el._anim.currentTime != null ? (el._anim.currentTime % el._dur) / el._dur : 0; el._anim.cancel(); el._anim = null; }
   }
   function startScroll(el, w) {
     stopScroll(el);
@@ -180,7 +180,6 @@
     [...list.querySelectorAll('[data-clone]')].forEach(n => n.remove());
     const items = [...list.children];
     if (w.scroll === false || list.scrollHeight <= view.clientHeight + 1 || items.length < 2 || !list.animate) { el._progress = 0; if (!el._doneAt) el._doneAt = Date.now(); return; } // nothing to scroll: the cycle is already complete
-    if (+w.pause > 0 && el._doneAt) return; // already waiting at the top after a full scroll
     const rowH = (items[1] || items[0]).offsetHeight;
     const gapLi = document.createElement('li'); gapLi.className = 'tr-gap'; gapLi.dataset.clone = '1';
     gapLi.style.height = Math.round(rowH) + 'px';
@@ -193,10 +192,13 @@
     el._anim = list.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(' + -loop + 'px)' }], { duration: el._dur, iterations: Infinity, easing: 'linear' });
     // carry on from where it was, so a refresh doesn't jump back to the top
     if (el._progress) el._anim.currentTime = el._progress * el._dur;
-    el._off = el._anim.currentTime || 0;
-    // "hold after a full cycle": stop at the top once one whole loop has run, so the screen can wait there
-    if (+w.pause > 0 && !el._doneAt) {
-      el._cycT = setTimeout(() => { if (el._anim) { el._anim.pause(); el._anim.currentTime = 0; } el._doneAt = Date.now(); }, Math.max(0, el._dur - (el._ran || 0) - (el._anim.currentTime - el._off)) + 20);
+    // "wait on the last train": stop scrolling as soon as the last train is fully in view, so the screen can wait there
+    if (+w.pause > 0) {
+      // the moment the last train's row is fully in view (its bottom edge level with the bottom of the board)
+      const last = items[items.length - 1], target = Math.min(loop, Math.max(0, last.offsetTop + last.offsetHeight - view.clientHeight));
+      const at = target / pxPerSec * 1000;
+      if (el._doneAt) { el._anim.pause(); el._anim.currentTime = at; } // already waiting: stay on the last train after a refresh
+      else el._cycT = setTimeout(() => { if (el._anim) { el._anim.pause(); el._anim.currentTime = at; } el._doneAt = Date.now(); }, Math.max(0, at - (el._anim.currentTime || 0)) + 20);
     }
   }
 
@@ -244,7 +246,7 @@
           ['rows', 'Rows on screen at once', 'num'],
           ['scroll', 'Scroll through the rest in a loop', 'chk'],
           ['speed', 'Scroll speed: seconds per row', 'num'],
-          ['pause', 'After one full scroll, wait this many seconds before the next screen (0 = off)', 'num'],
+          ['pause', 'Once the last train is on screen, wait this many seconds before the next screen (0 = off)', 'num'],
           ['ahead', 'Show trains up to this many minutes ahead (0 = as many as possible)', 'num'],
           ['travel', 'Travel time to the station (minutes, 0 = off)', 'num'],
           ['autoWalk', 'Or estimate the walk from the venue location', 'chk'],

@@ -170,7 +170,8 @@
 
   // scroll the list upwards at a constant speed and loop seamlessly, with a one-row gap after the last train
   function stopScroll(el) {
-    if (el._anim) { el._progress = el._anim.effect && el._anim.currentTime != null ? (el._anim.currentTime % el._dur) / el._dur : 0; el._anim.cancel(); el._anim = null; }
+    clearTimeout(el._cycT);
+    if (el._anim) { el._ran = (el._ran || 0) + Math.max(0, (el._anim.currentTime || 0) - (el._off || 0)); el._progress = el._anim.effect && el._anim.currentTime != null ? (el._anim.currentTime % el._dur) / el._dur : 0; el._anim.cancel(); el._anim = null; }
   }
   function startScroll(el, w) {
     stopScroll(el);
@@ -178,7 +179,8 @@
     if (!view || !list) return;
     [...list.querySelectorAll('[data-clone]')].forEach(n => n.remove());
     const items = [...list.children];
-    if (w.scroll === false || list.scrollHeight <= view.clientHeight + 1 || items.length < 2 || !list.animate) { el._progress = 0; return; }
+    if (w.scroll === false || list.scrollHeight <= view.clientHeight + 1 || items.length < 2 || !list.animate) { el._progress = 0; if (!el._doneAt) el._doneAt = Date.now(); return; } // nothing to scroll: the cycle is already complete
+    if (+w.pause > 0 && el._doneAt) return; // already waiting at the top after a full scroll
     const rowH = (items[1] || items[0]).offsetHeight;
     const gapLi = document.createElement('li'); gapLi.className = 'tr-gap'; gapLi.dataset.clone = '1';
     gapLi.style.height = Math.round(rowH) + 'px';
@@ -191,6 +193,11 @@
     el._anim = list.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(' + -loop + 'px)' }], { duration: el._dur, iterations: Infinity, easing: 'linear' });
     // carry on from where it was, so a refresh doesn't jump back to the top
     if (el._progress) el._anim.currentTime = el._progress * el._dur;
+    el._off = el._anim.currentTime || 0;
+    // "hold after a full cycle": stop at the top once one whole loop has run, so the screen can wait there
+    if (+w.pause > 0 && !el._doneAt) {
+      el._cycT = setTimeout(() => { if (el._anim) { el._anim.pause(); el._anim.currentTime = 0; } el._doneAt = Date.now(); }, Math.max(0, el._dur - (el._ran || 0) - (el._anim.currentTime - el._off)) + 20);
+    }
   }
 
   function paint(el, w, ctx) {
@@ -228,7 +235,7 @@
     widgets: {
       trains: {
         label: 'Train departures',
-        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', group: 'Every train', following: true, rows: 7, scroll: true, speed: 3, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, ahead: 120, refresh: 60, size: 34 },
+        defaults: { w: 46, h: 25, station: 'Redfern', title: 'Trains from', group: 'Every train', following: true, rows: 7, scroll: true, speed: 3, pause: 0, travel: 0, autoWalk: false, hideMissed: true, lines: '', platforms: '', metro: false, ahead: 120, refresh: 60, size: 34 },
         fields: [
           ['station', 'Station (name or stop ID)', 'text'],
           ['title', 'Heading', 'text'],
@@ -237,6 +244,7 @@
           ['rows', 'Rows on screen at once', 'num'],
           ['scroll', 'Scroll through the rest in a loop', 'chk'],
           ['speed', 'Scroll speed: seconds per row', 'num'],
+          ['pause', 'After one full scroll, wait this many seconds before the next screen (0 = off)', 'num'],
           ['ahead', 'Show trains up to this many minutes ahead (0 = as many as possible)', 'num'],
           ['travel', 'Travel time to the station (minutes, 0 = off)', 'num'],
           ['autoWalk', 'Or estimate the walk from the venue location', 'chk'],
@@ -260,6 +268,8 @@
           // re-fit if the screen is resized
           if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!el.isConnected) { ro.disconnect(); return; } if (el._rows) { sizeBoard(el, w); startScroll(el, w); } }); ro.observe(el); }
         },
+        // the screen keeps this page up past its time until one full scroll has finished and the wait is over
+        hold(el, w) { return +w.pause > 0 && !(el._doneAt && Date.now() - el._doneAt >= w.pause * 1000); },
         // every second: clock and countdowns, in place
         tick(el, w, ctx) {
           const c = el.querySelector('[data-clock]'); if (c) c.textContent = ctx.fmtTime(new Date());

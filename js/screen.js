@@ -11,7 +11,7 @@
 
   // The next page is drawn (invisibly) a little before its turn, so its images and radar tiles are loaded when it fades in.
   let prep = null;
-  const PRELOAD_MAX = 15000, WAIT_MAX = 8000;
+  const PRELOAD_MAX = 15000, WAIT_MAX = 8000, HOLD_MAX = 30 * 60000;
   function stageFor(p) {
     const st = document.createElement('div');
     st.className = 'stage t-' + S.settings.transition;
@@ -94,7 +94,8 @@
     if (!paused && el >= dur) {
       // hold the current page (up to a few seconds) until the next one has finished loading
       const nx = list[(i + 1) % list.length];
-      if (!(prep && nx && prep.id === nx.id && loading(prep.st) && el < dur + WAIT_MAX)) show(i + 1);
+      if (cur && VS.holdPage(cur) && el < dur + HOLD_MAX) { /* a widget is finishing something: stay */ }
+      else if (!(prep && nx && prep.id === nx.id && loading(prep.st) && el < dur + WAIT_MAX)) show(i + 1);
     }
     else if (!paused && list[i] && !VS.pageActive(list[i], S) && el > 2000) show(i + 1); // its time slot just ended
     if (list[i] && Date.now() - lastPos > 2000) { lastPos = Date.now(); VS.ls.set('vs-pos', { id: list[i].id, el, at: lastPos }); }

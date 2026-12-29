@@ -264,14 +264,37 @@
     };
   }
   const toMin = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
-  // page.weather = { on, any, rainNow, rainDay, rainSoon, above, below, uv, wind }: show only when these hold (blank = not used)
+  // page.weather = { on, any, source ('public' or 'station'), stationId, stationKey, rainNow, rainDay, rainSoon, above, below, uv, wind }: show only when these hold (blank = not used)
   const WX_RULES = [
     ['rainNow', 'It is raining now', 'chk'], ['rainDay', 'Chance of rain today is at least (%)', 'num'], ['rainSoon', 'Chance of rain in the next 3 hours is at least (%)', 'num'],
     ['above', 'Temperature is at or above (°C)', 'num'], ['below', 'Temperature is at or below (°C)', 'num'], ['uv', 'UV index is at or above', 'num'], ['wind', 'Wind is at or above (km/h)', 'num']
   ];
+  // Weather station source (page.weather.source === 'station'): the Weather Underground station reading, fetched through the data worker
+  // and shared by every page that uses the same station + key. Refreshed at most every 2 minutes.
+  const pws = {};
+  function stationReading(r) {
+    const id = String(r.stationId || '').trim().toUpperCase(), key = String(r.stationKey || '').trim(); if (!id) return null;
+    const base = String((ctx().proxy) || '').replace(/\/+$/, ''), c = pws[id + '|' + key] || (pws[id + '|' + key] = { at: 0, busy: false, d: null });
+    if (base && !c.busy && Date.now() - c.at > 12e4) {
+      c.busy = true; c.at = Date.now();
+      fetch(base + '/pws/current?stationId=' + encodeURIComponent(id), { headers: key ? { 'X-PWS-Key': key } : {} })
+        .then(x => x.ok ? x.json() : null).then(j => { if (j && typeof j === 'object') c.d = j; }).catch(() => {}).then(() => { c.busy = false; });
+    }
+    return c.d;
+  }
   function weatherState(p) {
     const r = p.weather; if (!r || !r.on) return null;
-    const d = data.weather, w = d && d.wx, y = d && d.day, num = v => v === '' || v == null || isNaN(+v) ? null : +v, got = v => v != null && isFinite(v);
+    const num = v => v === '' || v == null || isNaN(+v) ? null : +v, got = v => v != null && isFinite(v);
+    if (r.source === 'station') {   // the station only measures now: rain chance rules are ignored
+      const s = stationReading(r), t = []; if (!s) return t;
+      if (r.rainNow && got(s.rainRateMmh)) t.push(s.rainRateMmh > 0);
+      const ab = num(r.above); if (ab != null && got(s.tempC)) t.push(s.tempC >= ab);
+      const be = num(r.below); if (be != null && got(s.tempC)) t.push(s.tempC <= be);
+      const uv = num(r.uv); if (uv != null && got(s.uv)) t.push(s.uv >= uv);
+      const wi = num(r.wind); if (wi != null && got(s.windKmh)) t.push(s.windKmh >= wi);
+      return t;
+    }
+    const d = data.weather, w = d && d.wx, y = d && d.day;
     const t = [];
     if (r.rainNow && w && got(w.precip)) t.push(w.precip > 0);
     const rd = num(r.rainDay); if (rd != null && y && y.rain && got(y.rain.chance)) t.push(y.rain.chance >= rd);

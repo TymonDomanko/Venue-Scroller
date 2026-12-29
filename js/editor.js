@@ -92,6 +92,10 @@
       return '<fieldset class="sched"><legend>Weather rules</legend>' +
         '<label class="row" for="f-wx-on">Only in certain weather<input type="checkbox" id="f-wx-on" data-wx="on"' + (wr.on ? ' checked' : '') + '></label>' +
         (wr.on ? '<label for="f-wx-any">Show the page when<select id="f-wx-any" data-wx="any"><option value="all"' + (wr.any ? '' : ' selected') + '>all of these are true</option><option value="any"' + (wr.any ? ' selected' : '') + '>any of these is true</option></select></label>' +
+          '<label for="f-wx-source">Weather from<select id="f-wx-source" data-wx="source"><option value="public"' + (wr.source === 'station' ? '' : ' selected') + '>Public forecast (venue weather feed)</option><option value="station"' + (wr.source === 'station' ? ' selected' : '') + '>Our weather station</option></select></label>' +
+          (wr.source === 'station' ? '<label for="f-wx-stationId">Weather station ID<input type="text" id="f-wx-stationId" data-wx="stationId" value="' + esc(wr.stationId || '') + '"></label>' +
+            '<label for="f-wx-stationKey">Station API key (blank = use the data worker\'s key)<input type="password" id="f-wx-stationKey" data-wx="stationKey" autocomplete="off" value="' + esc(wr.stationKey || '') + '"></label>' +
+            '<p class="hint">The station only reports now, so the rain-chance rules are ignored. If it can\'t be read, the page shows.</p>' : '') +
           VS.WX_RULES.map(([k, label, kind]) => kind === 'chk' ? '<label class="row" for="f-wx-' + k + '">' + label + '<input type="checkbox" id="f-wx-' + k + '" data-wx="' + k + '"' + (wr[k] ? ' checked' : '') + '></label>' :
             '<label for="f-wx-' + k + '">' + label + '<input type="number" step="any" id="f-wx-' + k + '" data-wx="' + k + '" value="' + esc(wr[k] == null ? '' : wr[k]) + '"></label>').join('') +
           '<p class="hint" id="wxNow">Leave a rule blank to ignore it. ' + (on ? 'Passing now, or no weather data yet, so the page shows.' : 'Hidden by the weather right now.') + ' Uses the venue weather feed (updates every 10 minutes).</p>' : '') +
@@ -179,7 +183,7 @@
         const el = e.target, v = el.type === 'checkbox' ? el.checked : el.value;
         if (wk === 'any') wr.any = v === 'any'; else wr[wk] = v;
         changed(false);
-        if (wk === 'on') renderInsp(); else { const n = $('#wxNow'); if (n) n.textContent = 'Leave a rule blank to ignore it. ' + (VS.weatherOk(p) ? 'Passing now, or no weather data yet, so the page shows.' : 'Hidden by the weather right now.') + ' Uses the venue weather feed (updates every 10 minutes).'; }
+        if (wk === 'on' || wk === 'source') renderInsp(); else { const n = $('#wxNow'); if (n) n.textContent = 'Leave a rule blank to ignore it. ' + (VS.weatherOk(p) ? 'Passing now, or no weather data yet, so the page shows.' : 'Hidden by the weather right now.') + ' Uses the venue weather feed (updates every 10 minutes).'; }
         return;
       }
       const k = e.target.dataset.k; if (!k || e.target.dataset.img) return;

@@ -16,6 +16,8 @@
 //                 and cached for 30 minutes (the site itself doesn't allow browser reads)
 //   /govee/sensors -> temperature and humidity readings from your Govee sensors, as JSON (uses the key the screen sends in an
 //                 X-Govee-Key header, else the GOVEE_API_KEY secret). Cached for 2 minutes. Only thermometer/hygrometer devices are returned.
+//   /pws/current?stationId=… -> latest reading from a Weather Underground personal weather station (e.g. the Holman station), as JSON
+//                 (key from an X-PWS-Key header, else the PWS_API_KEY secret). Cached for 2 minutes.
 //   /status    -> today's request count and limit (JSON)
 // Weather (Open-Meteo) and radar (RainViewer) are read by browsers directly and never pass through here.
 //
@@ -28,6 +30,8 @@
 //   BOM_RADAR_KEY    any passphrase; switches on BoM radar for venues that enter the same key
 //   GOVEE_API_KEY    Govee Developer API key (Govee Home app → Profile → Settings → Apply for API Key), for the Govee sensors route.
 //                    npx wrangler secret put GOVEE_API_KEY
+//   PWS_API_KEY      Weather Underground / The Weather Company personal-weather-station API key, for the /pws/current route.
+//                    npx wrangler secret put PWS_API_KEY
 //   TFNSW_API_KEY    Transport for NSW Open Data key, for train departures. Set with:
 //                    npx wrangler secret put TFNSW_API_KEY      (it never reaches browsers)
 // Bindings, optional (see README):
@@ -54,7 +58,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 function cors(origin, env) {
   const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   const ok = !allowed.length || allowed.includes(origin);
-  return { ok, headers: { 'Access-Control-Allow-Origin': ok ? (allowed.length ? origin : '*') : 'null', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Govee-Key', Vary: 'Origin' } };
+  return { ok, headers: { 'Access-Control-Allow-Origin': ok ? (allowed.length ? origin : '*') : 'null', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Govee-Key, X-PWS-Key', Vary: 'Origin' } };
 }
 const json = (o, status, h) => new Response(JSON.stringify(o), { status: status || 200, headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
@@ -194,6 +198,23 @@ async function goveeSensors(apiKey, fetchFn) {
   return { updated: new Date().toISOString(), sensors };
 }
 
+// ---------------- Weather Underground personal weather station ----------------
+async function pwsCurrent(stationId, apiKey, fetchFn) {
+  const url = 'https://api.weather.com/v2/pws/observations/current?format=json&units=m&numericPrecision=decimal&stationId=' + encodeURIComponent(stationId) + '&apiKey=' + encodeURIComponent(apiKey);
+  const r = await fetchFn(url, { headers: { Accept: 'application/json' } });
+  if (r.status === 401 || r.status === 403) throw new Error('the weather service rejected the API key');
+  if (r.status === 204 || r.status === 404) throw new Error('no readings for station ' + stationId);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const o = ((await r.json()).observations || [])[0];
+  if (!o) throw new Error('no readings for station ' + stationId);
+  const m = o.metric || {}, n = v => (typeof v === 'number' && isFinite(v) ? v : null);
+  const feels = n(m.heatIndex) !== null && n(m.temp) !== null && m.heatIndex > m.temp ? m.heatIndex : n(m.windChill) !== null && n(m.temp) !== null && m.windChill < m.temp ? m.windChill : m.temp;
+  return { updated: new Date().toISOString(), station: { id: o.stationID || stationId, name: o.neighborhood || '', lat: n(o.lat), lon: n(o.lon) },
+    observed: o.obsTimeUtc || null, tempC: n(m.temp), feelsC: n(feels),
+    dewPointC: n(m.dewpt), humidity: n(o.humidity), windKmh: n(m.windSpeed), gustKmh: n(m.windGust), windDir: n(o.winddir), pressureHpa: n(m.pressure),
+    rainRateMmh: n(m.precipRate), rainTodayMm: n(m.precipTotal), uv: n(o.uv), solarWm2: n(o.solarRadiation) };
+}
+
 export async function handle(request, env = {}, ctx = null) {
   let origin = request.headers.get('Origin') || '';
   // Plain <img> loads (the BoM radar layers) send no Origin header, only a Referer: use that site instead.
@@ -244,6 +265,23 @@ export async function handle(request, env = {}, ctx = null) {
       if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     } catch (e) { return json({ error: 'Govee: ' + (e.message || e) }, 502, c.headers); }
+  }
+
+  if (u.pathname === '/pws/current') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, c.headers);
+    const station = (u.searchParams.get('stationId') || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,24}$/.test(station)) return json({ error: 'Missing or invalid stationId' }, 400, c.headers);
+    const own = (request.headers.get('X-PWS-Key') || '').trim(), apiKey = own || env.PWS_API_KEY;
+    if (!apiKey) return json({ error: 'No weather station key. Enter one in the widget settings, or add PWS_API_KEY to the data worker.' }, 503, c.headers);
+    if (env.RATE_LIMITER) { const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' }); if (!success) return json({ error: 'Too many requests from this screen.' }, 429, c.headers); }
+    const cache = typeof caches !== 'undefined' ? caches.default : null, key = 'https://pws.cache/v1/' + station + '/' + (own ? await sha(own) : 'worker');
+    if (cache) { const hit = await cache.match(key); if (hit) { const h = new Headers(hit.headers); for (const [k, v] of Object.entries(c.headers)) h.set(k, v); return new Response(hit.body, { status: 200, headers: h }); } }
+    const over = await gate(); if (over) return over;
+    try {
+      const res = new Response(JSON.stringify(await pwsCurrent(station, apiKey, fetch)), { headers: { ...c.headers, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=120' } });
+      if (cache && ctx) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    } catch (e) { return json({ error: 'Weather station: ' + (e.message || e) }, 502, c.headers); }
   }
 
   let target = null;

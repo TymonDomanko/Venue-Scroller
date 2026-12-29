@@ -409,7 +409,7 @@
     else if (d.uv && d.uv.max_index != null) fact('sun', 'UV stays low today');
     if (d.rain && d.rain.chance != null) fact('rain', d.rain.chance + '% chance of rain');
     if (x.gust && x.gust.speed_kilometre) fact('wind', 'Gusts to ' + x.gust.speed_kilometre + ' km/h');
-    return '<div class="wv" style="background:' + (w.skyBg === false ? 'transparent' : sky(code, day)) + '">' +
+    return '<div class="wv" style="background:' + (w.bgMode === 'None' || (!w.bgMode && w.skyBg === false) ? 'transparent' : w.bgMode === 'Temperature gradient' ? (ctx.wxGradient ? ctx.wxGradient('temp', x.temp) : null) || sky(code, day) : sky(code, day)) + '">' +
       '<div class="wv-hero"><span class="wv-k">' + esc(place) + '</span>' +
         '<div class="wv-now"><div class="wv-icon">' + icon(code, day) + '</div><div class="wv-temp">' + (x.temp != null ? Math.round(x.temp) : '–') + '<sup>°</sup></div></div>' +
         '<div class="wv-cond">' + esc(d.short_text || '') + '</div>' +
@@ -518,8 +518,8 @@
     widgets: {
       weather: {
         label: 'Weather & safety', uses: ['weather'],
-        defaults: { w: 46, h: 22, size: 34, skyBg: true, tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, tips: true, color: '' },
-        fields: [['skyBg', 'Weather-matched sky background', 'chk'], ['size', 'Text size (px)', 'num'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['tips', 'Temperature & sun tips', 'chk'], ['color', 'Colour', 'color']],
+        defaults: { w: 46, h: 22, size: 34, bgMode: 'Weather sky', tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, tips: true, color: '' },
+        fields: [['bgMode', 'Background', 'sel', ['Weather sky', 'Temperature gradient', 'None']], ['size', 'Text size (px)', 'num'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['tips', 'Temperature & sun tips', 'chk'], ['color', 'Colour', 'color']],
         render: (w, ctx, p) => '<div class="wxw" data-grow="2.2" data-fs="' + (+w.size || 30) + '" style="font-size:calc(var(--k) * ' + (+w.size || 30) + 'px);color:' + ctx.esc(w.color || p.ink) + ';--acc:' + ctx.esc(p.accent) + '">' + visualHTML(w, ctx) + '</div>'
       }
     },

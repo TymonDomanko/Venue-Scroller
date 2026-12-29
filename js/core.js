@@ -229,6 +229,15 @@
       // the data worker to use: the venue's own if set, otherwise the shared one
       proxy: v.proxy || (window.VS_CONFIG && window.VS_CONFIG.sharedProxy) || '',
       esc, uid, fmtTime, fmtDate,
+      // the weather station already entered somewhere in this setup (first station widget, else first page weather rule): { id, key }.
+      // A station widget or page rule with a blank ID and key uses this one, so it only has to be typed once.
+      station: () => {
+        const pick = (id, key) => { id = String(id || '').trim(); return id ? { id, key: String(key || '').trim() } : null; };
+        let f = null;
+        for (const pg of ((cfg && cfg.pages) || [])) for (const w of (pg.widgets || [])) { if (w.type === 'cwStation' && !f) f = pick(w.stationId, w.apiKey); }
+        for (const pg of ((cfg && cfg.pages) || [])) { const r = pg.weather; if (!f && r && r.source === 'station') f = pick(r.stationId, r.stationKey); }
+        return f || { id: '', key: '' };
+      },
       // shared data published by data add-ons, e.g. ctx.data('weather')
       data: id => data[id],
       setData,
@@ -273,7 +282,9 @@
   // and shared by every page that uses the same station + key. Refreshed at most every 2 minutes.
   const pws = {};
   function stationReading(r) {
-    const id = String(r.stationId || '').trim().toUpperCase(), key = String(r.stationKey || '').trim(); if (!id) return null;
+    let id = String(r.stationId || '').trim().toUpperCase(), key = String(r.stationKey || '').trim();
+    if (!id) { const sd = ctx().station(); id = String(sd.id || '').toUpperCase(); key = key || sd.key; }
+    if (!id) return null;
     const base = String((ctx().proxy) || '').replace(/\/+$/, ''), c = pws[id + '|' + key] || (pws[id + '|' + key] = { at: 0, busy: false, d: null });
     if (base && !c.busy && Date.now() - c.at > 12e4) {
       c.busy = true; c.at = Date.now();

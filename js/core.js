@@ -229,6 +229,17 @@
       // the data worker to use: the venue's own if set, otherwise the shared one
       proxy: v.proxy || (window.VS_CONFIG && window.VS_CONFIG.sharedProxy) || '',
       esc, uid, fmtTime, fmtDate,
+      // the weather station already entered somewhere in this setup (first station widget, else first page weather rule): { id, key }.
+      // A station widget or page rule with a blank ID and key uses this one, so it only has to be typed once.
+      wxGradient,
+      station: () => {
+        const pick = (id, key) => { id = String(id || '').trim(); return id ? { id, key: String(key || '').trim() } : null; };
+        let f = null;
+        for (const pg of ((cfg && cfg.pages) || [])) for (const w of (pg.widgets || [])) { if (w.type === 'cwStation' && !f) f = pick(w.stationId, w.apiKey); }
+        for (const pg of ((cfg && cfg.pages) || [])) { const r = pg.weather; if (!f && r && r.source === 'station') f = pick(r.stationId, r.stationKey); }
+        for (const pg of ((cfg && cfg.pages) || [])) { const r = pg.bgWx; if (!f && r && r.source === 'station') f = pick(r.stationId, r.stationKey); }
+        return f || { id: '', key: '' };
+      },
       // shared data published by data add-ons, e.g. ctx.data('weather')
       data: id => data[id],
       setData,
@@ -273,7 +284,9 @@
   // and shared by every page that uses the same station + key. Refreshed at most every 2 minutes.
   const pws = {};
   function stationReading(r) {
-    const id = String(r.stationId || '').trim().toUpperCase(), key = String(r.stationKey || '').trim(); if (!id) return null;
+    let id = String(r.stationId || '').trim().toUpperCase(), key = String(r.stationKey || '').trim();
+    if (!id) { const sd = ctx().station(); id = String(sd.id || '').toUpperCase(); key = key || sd.key; }
+    if (!id) return null;
     const base = String((ctx().proxy) || '').replace(/\/+$/, ''), c = pws[id + '|' + key] || (pws[id + '|' + key] = { at: 0, busy: false, d: null });
     if (base && !c.busy && Date.now() - c.at > 12e4) {
       c.busy = true; c.at = Date.now();
@@ -281,6 +294,44 @@
         .then(x => x.ok ? x.json() : null).then(j => { if (j && typeof j === 'object') c.d = j; }).catch(() => {}).then(() => { c.busy = false; });
     }
     return c.d;
+  }
+  // ---- weather colour gradients: a page background (or the weather widget's) coloured by a weather value ----
+  // ramps run low → high across the metric's min..max; positions are 0..1
+  const WG = {
+    temp: { label: 'Temperature (°C)', min: 0, max: 38, stops: [[0, [24, 52, 120]], [.26, [28, 96, 168]], [.45, [30, 136, 150]], [.58, [58, 150, 80]], [.71, [214, 160, 40]], [.84, [226, 108, 36]], [1, [190, 40, 34]]] },
+    wind: { label: 'Wind speed (km/h)', min: 0, max: 60, stops: [[0, [30, 120, 150]], [.3, [48, 150, 90]], [.55, [214, 160, 40]], [.8, [226, 108, 36]], [1, [190, 40, 34]]] },
+    humidity: { label: 'Humidity (%)', min: 20, max: 100, stops: [[0, [190, 140, 60]], [.35, [58, 150, 120]], [.7, [28, 110, 175]], [1, [20, 52, 130]]] },
+    uv: { label: 'UV index', min: 0, max: 12, stops: [[0, [48, 150, 70]], [.25, [200, 190, 40]], [.5, [226, 140, 36]], [.75, [200, 46, 34]], [1, [128, 62, 150]]] },
+    rain: { label: 'Chance of rain (%)', min: 0, max: 100, stops: [[0, [90, 104, 120]], [.4, [50, 100, 160]], [1, [20, 48, 120]]] }
+  };
+  function wgColour(m, f, lift) {
+    const st = WG[m].stops; f = Math.max(0, Math.min(1, f));
+    for (let i = 1; i < st.length; i++) if (f <= st[i][0]) {
+      const a = st[i - 1], b = st[i], t = (f - a[0]) / (b[0] - a[0]);
+      return 'rgb(' + [0, 1, 2].map(k => Math.min(255, Math.round((a[1][k] + (b[1][k] - a[1][k]) * t) * (1 + (lift || 0))))).join(',') + ')';
+    }
+  }
+  // a 3-stop gradient for `value` on metric `m`; min/max override the defaults (blank = default). null when there is no value.
+  function wxGradient(m, value, min, max) {
+    const d = WG[m]; if (!d || value == null || !isFinite(value)) return null;
+    const lo = min === '' || min == null || isNaN(+min) ? d.min : +min, hi = max === '' || max == null || isNaN(+max) ? d.max : +max, span = (hi - lo) || 1, f = (value - lo) / span, k = .08 * (hi > lo ? 1 : -1);
+    return 'linear-gradient(165deg,' + wgColour(m, f - k, -.25) + ' 0%,' + wgColour(m, f, 0) + ' 55%,' + wgColour(m, f + k * 1.5, .12) + ' 130%)';
+  }
+  // page.bgWx = { on, metric, source ('public'|'station'), stationId, stationKey, min, max }: the page background follows a weather value
+  function bgWxValue(r) {
+    const got = v => v != null && isFinite(v);
+    if (r.source === 'station') {
+      const s = stationReading(r); if (!s) return null;
+      const v = { temp: s.tempC, wind: s.windKmh, humidity: s.humidity, uv: s.uv, rain: null }[r.metric];
+      return got(v) ? v : null;
+    }
+    const d = data.weather, w = d && d.wx, y = d && d.day; if (!w) return null;
+    const v = { temp: w.temp, wind: w.wind && w.wind.speed_kilometre, humidity: w.humidity, uv: w.uv, rain: y && y.rain && y.rain.chance }[r.metric];
+    return got(v) ? v : null;
+  }
+  function pageBg(p) {
+    const r = p.bgWx; if (!r || !r.on) return p.bg;
+    return wxGradient(r.metric || 'temp', bgWxValue(r), r.min, r.max) || p.bg;   // no reading yet: the plain colour
   }
   function weatherState(p) {
     const r = p.weather; if (!r || !r.on) return null;
@@ -366,7 +417,7 @@
   }
   const fontCSS = w => w.font && w.font !== 'Page font' ? ';font-family:\'' + esc(w.font) + '\', system-ui, sans-serif' : '';
   function pageHTML(p) { const c = ctx(); return (p.widgets || []).map(w => '<div class="w w-' + esc(w.type) + '" data-id="' + esc(w.id) + '" style="' + posCSS(w) + fontCSS(w) + '">' + inner(w, p, c) + '</div>').join(''); }
-  function styleStage(el, p) { el.style.background = p.bg; el.style.color = p.ink; el.style.fontFamily = "'" + (p.font || 'Archivo') + "', system-ui, sans-serif"; }
+  function styleStage(el, p) { el.style.background = pageBg(p); el.style.color = p.ink; el.style.fontFamily = "'" + (p.font || 'Archivo') + "', system-ui, sans-serif"; }
   function each(root, fn) {
     const p = root._page; if (!p) return;
     root.querySelectorAll(':scope > .w').forEach(el => { const w = p.widgets.find(x => x.id === el.dataset.id); const d = w && widgets[w.type]; if (d) fn(el.firstElementChild || el, w, d); });
@@ -395,7 +446,7 @@
   }
   // a widget's hold(el, w, ctx) -> true asks the screen to keep the page up past its time (e.g. the train board finishing a scroll)
   function holdPage(stage) { let r = false; const c = ctx(); each(stage, (el, w, d) => { if (d.hold) try { if (d.hold(el, w, c)) r = true; } catch (e) {} }); return r; }
-  function tick(stage) { const c = ctx(); each(stage, (el, w, d) => { if (d.tick) try { d.tick(el, w, c); } catch (e) {} }); }
+  function tick(stage) { const c = ctx(); const pp = stage._page; if (pp && pp.bgWx && pp.bgWx.on) { const b = pageBg(pp); if (stage._bg !== b) { stage._bg = b; stage.style.background = b; } } each(stage, (el, w, d) => { if (d.tick) try { d.tick(el, w, c); } catch (e) {} }); }
   // re-render widgets that use a data id when it changes
   function refreshData(stage, id) {
     const c = ctx(); let any = false;
@@ -414,6 +465,6 @@
     get config() { return S; }, set config(v) { S = v; },
     boot, normalise, sample, page, widget, store, chan,
     usedAssets, packBackup, unpackBackup, addBackup, downloadBackup,
-    ctx, posCSS, draw, fit, tick, refreshData, pageActive, weatherOk, WX_RULES, scheduleText, takeover, holdPage, overlays, TAKE_STYLES, loadFonts, BUILTIN_FONTS
+    ctx, posCSS, draw, wxGradient, WG, fit, tick, refreshData, pageActive, weatherOk, WX_RULES, scheduleText, takeover, holdPage, overlays, TAKE_STYLES, loadFonts, BUILTIN_FONTS
   };
 })();

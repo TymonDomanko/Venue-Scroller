@@ -92,6 +92,8 @@ Pages fill whatever display they're on. Design as if the screen were 1920×1080,
 | `ctx.fmtTime(d, secs, h24)`, `ctx.fmtDate(d, 'long'\|'short'\|'weekday')` | venue-time-zone formatting |
 | `ctx.data(id)` | latest value from a data add-on, e.g. `ctx.data('weather')` |
 | `ctx.addonSettings(id)` | a settings object for your add-on, saved with the setup and in backups |
+| `ctx.station()` | `{ id, key }` of the weather station already entered in the setup (blank id = none), so a widget can reuse it |
+| `ctx.wxGradient(metric, value, min?, max?)` | a CSS gradient for a weather value; metric is `temp`, `wind`, `humidity`, `uv` or `rain`; null if there is no value |
 | `ctx.asset(src)` | URL for an uploaded image |
 | `ctx.setData(id, value)` | publish shared data from code that isn't a data provider |
 | `ctx.proxy` | the data worker in use (the venue's own, else the shared one). It only forwards the sources it allows |

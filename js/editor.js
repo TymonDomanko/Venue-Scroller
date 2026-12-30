@@ -93,12 +93,25 @@
         '<label class="row" for="f-wx-on">Only in certain weather<input type="checkbox" id="f-wx-on" data-wx="on"' + (wr.on ? ' checked' : '') + '></label>' +
         (wr.on ? '<label for="f-wx-any">Show the page when<select id="f-wx-any" data-wx="any"><option value="all"' + (wr.any ? '' : ' selected') + '>all of these are true</option><option value="any"' + (wr.any ? ' selected' : '') + '>any of these is true</option></select></label>' +
           '<label for="f-wx-source">Weather from<select id="f-wx-source" data-wx="source"><option value="public"' + (wr.source === 'station' ? '' : ' selected') + '>Public forecast (venue weather feed)</option><option value="station"' + (wr.source === 'station' ? ' selected' : '') + '>Our weather station</option></select></label>' +
-          (wr.source === 'station' ? '<label for="f-wx-stationId">Weather station ID<input type="text" id="f-wx-stationId" data-wx="stationId" value="' + esc(wr.stationId || '') + '"></label>' +
+          (wr.source === 'station' ? '<label for="f-wx-stationId">Weather station ID (blank = the one already set up on this screen)<input type="text" id="f-wx-stationId" data-wx="stationId" value="' + esc(wr.stationId || '') + '"></label>' +
             '<label for="f-wx-stationKey">Station API key (blank = use the data worker\'s key)<input type="password" id="f-wx-stationKey" data-wx="stationKey" autocomplete="off" value="' + esc(wr.stationKey || '') + '"></label>' +
             '<p class="hint">The station only reports now, so the rain-chance rules are ignored. If it can\'t be read, the page shows.</p>' : '') +
           VS.WX_RULES.map(([k, label, kind]) => kind === 'chk' ? '<label class="row" for="f-wx-' + k + '">' + label + '<input type="checkbox" id="f-wx-' + k + '" data-wx="' + k + '"' + (wr[k] ? ' checked' : '') + '></label>' :
             '<label for="f-wx-' + k + '">' + label + '<input type="number" step="any" id="f-wx-' + k + '" data-wx="' + k + '" value="' + esc(wr[k] == null ? '' : wr[k]) + '"></label>').join('') +
           '<p class="hint" id="wxNow">Leave a rule blank to ignore it. ' + (on ? 'Passing now, or no weather data yet, so the page shows.' : 'Hidden by the weather right now.') + ' Uses the venue weather feed (updates every 10 minutes).</p>' : '') +
+        '</fieldset>';
+    }
+    function bgWxHTML(p) {
+      const b = p.bgWx || {}, M = Object.entries(VS.WG), m = VS.WG[b.metric] ? b.metric : 'temp';
+      return '<fieldset class="sched"><legend>Weather background</legend>' +
+        '<label class="row" for="f-bgwx-on">Colour the background by the weather<input type="checkbox" id="f-bgwx-on" data-bgwx="on"' + (b.on ? ' checked' : '') + '></label>' +
+        (b.on ? '<label for="f-bgwx-metric">Colour by<select id="f-bgwx-metric" data-bgwx="metric">' + M.map(([k, v]) => '<option value="' + k + '"' + (k === m ? ' selected' : '') + '>' + esc(v.label) + '</option>').join('') + '</select></label>' +
+          '<label for="f-bgwx-source">Weather from<select id="f-bgwx-source" data-bgwx="source"><option value="public"' + (b.source === 'station' ? '' : ' selected') + '>Public forecast (venue weather feed)</option><option value="station"' + (b.source === 'station' ? ' selected' : '') + '>Our weather station</option></select></label>' +
+          (b.source === 'station' ? '<label for="f-bgwx-stationId">Weather station ID (blank = the one already set up on this screen)<input type="text" id="f-bgwx-stationId" data-bgwx="stationId" value="' + esc(b.stationId || '') + '"></label>' +
+            '<label for="f-bgwx-stationKey">Station API key (blank = use the data worker\'s key)<input type="password" id="f-bgwx-stationKey" data-bgwx="stationKey" autocomplete="off" value="' + esc(b.stationKey || '') + '"></label>' : '') +
+          '<label for="f-bgwx-min">Lowest colour at (blank = ' + VS.WG[m].min + ')<input type="number" step="any" id="f-bgwx-min" data-bgwx="min" value="' + esc(b.min == null ? '' : b.min) + '"></label>' +
+          '<label for="f-bgwx-max">Highest colour at (blank = ' + VS.WG[m].max + ')<input type="number" step="any" id="f-bgwx-max" data-bgwx="max" value="' + esc(b.max == null ? '' : b.max) + '"></label>' +
+          '<p class="hint">Replaces the background colour below while there is a reading; without one the plain colour shows. Wind and humidity from the station use the same scale. The station has no rain-chance reading.</p>' : '') +
         '</fieldset>';
     }
     function renderInsp() {
@@ -119,7 +132,7 @@
           field(p, ['name', 'Name', 'text']) +
           '<label for="f-mult">Time multiplier <b id="multOut">×' + p.mult + ' = ' + Math.round(S.settings.base * p.mult * 10) / 10 + ' s</b><input id="f-mult" type="range" min="0.25" max="5" step="0.25" data-k="mult" value="' + p.mult + '"></label>' +
           field(p, ['enabled', 'Show this page', 'chk']) +
-          scheduleHTML(p) + weatherHTML(p) +
+          scheduleHTML(p) + weatherHTML(p) + bgWxHTML(p) +
           field(p, ['bg', 'Background', 'color']) + field(p, ['ink', 'Text colour', 'color']) + field(p, ['accent', 'Accent', 'color']) +
           field(p, ['font', 'Font', 'sel', S.settings.fonts]) +
           '<h3 class="sub">Widgets on this page</h3>' +
@@ -174,6 +187,15 @@
         if (/^d\d$/.test(sk)) sc.days[+sk.slice(1)] = e.target.checked; else sc[sk] = e.target.value;
         changed(false);
         const n = $('#schNow'); if (n) n.textContent = VS.scheduleText(p) + ' · ' + (VS.pageActive(p, S) ? 'showing now' : 'not showing right now') + ' (venue time)';
+        return;
+      }
+      const bk = e.target.dataset.bgwx;
+      if (bk) {
+        const p = page(); snapshot();
+        const b = p.bgWx = p.bgWx || { on: false, metric: 'temp', source: 'public' };
+        const el = e.target, v = el.type === 'checkbox' ? el.checked : el.value;
+        b[bk] = v; changed(false);
+        if (bk === 'on' || bk === 'metric' || bk === 'source') renderInsp();
         return;
       }
       const wk = e.target.dataset.wx;

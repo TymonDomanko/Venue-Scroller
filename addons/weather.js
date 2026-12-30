@@ -376,9 +376,61 @@
     return '<div class="wv-aqbar">' + AQCOL.map((c, i) => '<i style="background:' + c + (i === rank ? ';outline:.14em solid #fff;transform:scaleY(1.5)' : ';opacity:' + (rank == null ? .5 : .45)) + '"></i>').join('') + '</div>';
   }
 
+  // --- weather station source (Weather underground personal weather station via the data worker's /pws/current) ---
+  // The widget can show a station's readings instead of the forecast, with every safety warning and tip working as usual.
+  // "Fill in from the forecast" supplies whatever the station doesn't measure (UV, rain chance, today's highs, air quality, warnings).
+  const pwsCache = {};
+  function stationOf(w, ctx) {
+    let id = String(w.stationId || '').trim().toUpperCase(), key = String(w.apiKey || '').trim();
+    if (!id && ctx.station) { const sd = ctx.station() || {}; id = String(sd.id || '').toUpperCase(); key = key || sd.key || ''; }
+    return { id, key };
+  }
+  function stationLoad(w, ctx) {
+    const st = stationOf(w, ctx), base = String(ctx.proxy || '').replace(/\/+$/, '');
+    if (!st.id) return null;
+    const c = pwsCache[st.id + '|' + st.key] || (pwsCache[st.id + '|' + st.key] = { at: 0, busy: false, d: null });
+    if (base && !c.busy && Date.now() - c.at > 12e4) {
+      c.busy = true; c.at = Date.now();
+      fetch(base + '/pws/current?stationId=' + encodeURIComponent(st.id), { headers: st.key ? { 'X-PWS-Key': st.key } : {} })
+        .then(r => r.json().catch(() => ({})).then(j => r.ok ? j : { error: j.error || 'HTTP ' + r.status })).catch(e => ({ error: String(e.message || e) }))
+        .then(d => { c.d = d; c.busy = false; });
+    } else if (!base && !c.d) c.d = { error: 'No data worker set' };
+    return c;
+  }
+  const SAMPLE_STN = { station: { id: 'SAMPLE', name: 'Sample station' }, tempC: 33.5, feelsC: 36.2, humidity: 58, windKmh: 14, gustKmh: 33, windDir: 200, rainRateMmh: 0, rainTodayMm: 1.2, uv: null, solarWm2: 700, observed: null };
+  const nn = v => v != null && isFinite(v) ? v : null;
+  function stationL(w, s) {
+    const fill = w.fill !== false, F = fill ? live : { wx: null, day: null, uv: null, aq: null, warn: [], errors: {} }, bw = F.wx || {}, bd = F.day || {};
+    const raining = nn(s.rainRateMmh) != null && s.rainRateMmh > 0, nameOf = (s.station && (s.station.name || s.station.id)) || 'Weather station';
+    const or = (a, b) => a != null ? a : b != null ? b : null;
+    const code = raining ? (bw.code >= 51 && bw.code <= 99 ? bw.code : 61) : bw.code >= 51 && bw.code <= 94 ? 3 : bw.code != null ? bw.code : 1;
+    const wx = {
+      temp: or(nn(s.tempC), bw.temp), temp_feels_like: or(nn(s.feelsC), bw.temp_feels_like), humidity: or(nn(s.humidity), bw.humidity), precip: raining ? s.rainRateMmh : (nn(s.rainRateMmh) != null ? 0 : bw.precip),
+      wind: nn(s.windKmh) != null ? { speed_kilometre: Math.round(s.windKmh), direction: compass(s.windDir), deg: nn(s.windDir) } : (bw.wind || null),
+      gust: nn(s.gustKmh) != null ? { speed_kilometre: Math.round(s.gustKmh) } : (bw.gust || null),
+      station: { name: nameOf }, code, uv: or(nn(s.uv), bw.uv), isDay: nn(s.solarWm2) != null ? s.solarWm2 > 5 : bw.isDay !== false
+    };
+    const day = Object.assign({}, bd, { code: fill && bd.code != null ? bd.code : code, short_text: raining ? 'Raining' : bd.short_text || '' });
+    if (!fill) Object.assign(day, { rain: {}, uv: {} });
+    const uv = nn(s.uv) != null ? { src: 'station', index: s.uv, site: nameOf, ok: true } : F.uv;
+    return { wx, day, uv, aq: F.aq, warn: F.warn || [], errors: F.errors || {}, at: s.observed ? Date.parse(s.observed) : Date.now(), station: nameOf, sid: s.station && s.station.id };
+  }
+  // the data to draw: the forecast, or the station (falling back to the forecast, if filling in, while the station can't be read)
+  function sourceL(w, ctx) {
+    if (w.source !== 'Weather station') return { L: live };
+    if (w.sample) return { L: stationL(w, SAMPLE_STN) };
+    const c = stationLoad(w, ctx), st = stationOf(w, ctx);
+    if (!st.id) return { msg: 'Enter the weather station ID in the widget settings' };
+    if (!c || !c.d) return { msg: 'Reading the weather station…' };
+    if (c.d.error) return w.fill !== false && live.wx ? { L: live, note: 'Station unavailable (' + c.d.error + '): showing the forecast' } : { msg: 'Weather station unavailable: ' + c.d.error };
+    return { L: stationL(w, c.d) };
+  }
+
   function visualHTML(w, ctx) {
     const esc = ctx.esc, safetyRules = ctx.addonSettings('weather').safety;
-    const L = live, x = L.wx, d = L.day || {}, s = safety(L, safetyRules);
+    const so = sourceL(w, ctx);
+    if (so.msg) return '<div class="wv wv-empty" style="background:' + sky(1, true) + '"><b>' + esc(so.msg.split(':')[0]) + '</b><span>' + esc(so.msg.indexOf(':') > 0 ? so.msg.slice(so.msg.indexOf(':') + 1).trim() : '') + '</span></div>';
+    const L = so.L, x = L.wx, d = L.day || {}, s = safety(L, safetyRules);
     if (!x) return '<div class="wv wv-empty" style="background:' + sky(1, true) + '"><b>Weather unavailable</b><span>' + esc((L.errors && L.errors.wx) || 'Loading weather…') + '</span></div>';
     const day = x.isDay !== false, code = x.code;
     const cards = [];
@@ -400,8 +452,8 @@
     const nb = t => esc(t).replace(/(\d) (km\/h|m\/s|mm|ml|°|%|minutes|min|hours)/g, '$1\u00a0$2').replace(/A-frames/g, 'A\u2011frames');
     const acts = w.actions ? '<ol class="wv-a">' + s.items.slice(0, tips ? 3 : 4).map(i => '<li style="--lv:' + LV[i.lv] + '"><i>' + glyph(AI[i.icon]) + '</i><span>' + nb(i.text) + '</span></li>').join('') + '</ol>' : '';
     const upd = L.at ? new Date(L.at) : null;
-    const src = 'Weather: Open-Meteo.com (CC BY 4.0)' + (L.uv ? (L.uv.src === 'measured' ? ' · UV: ARPANSA ' + esc(L.uv.site) + ' (measured, indicative only)' : ' · UV: Open-Meteo forecast') : '') + (L.aq ? (L.aq.src === 'measured' ? ' · Air: NSW ' + esc(L.aq.site) + ' (measured)' : ' · Air: CAMS via Open-Meteo (modelled)') : '') + (upd ? ' · updated ' + ctx.fmtTime(upd) : '');
-    const place = ctx.venue.city || (ctx.venue.place || '').split(',')[0] || '';
+    const stn = L !== live, src = (stn ? 'Weather: ' + esc(L.station || 'station') + (L.sid ? ' (' + esc(L.sid) + ')' : '') + (w.fill !== false ? ' · gaps filled by Open-Meteo.com (CC BY 4.0)' : '') : 'Weather: Open-Meteo.com (CC BY 4.0)') + (so.note ? ' · ' + esc(so.note) : '') + (L.uv ? (L.uv.src === 'station' ? ' · UV: station sensor' : L.uv.src === 'measured' ? ' · UV: ARPANSA ' + esc(L.uv.site) + ' (measured, indicative only)' : ' · UV: Open-Meteo forecast') : '') + (L.aq ? (L.aq.src === 'measured' ? ' · Air: NSW ' + esc(L.aq.site) + ' (measured)' : ' · Air: CAMS via Open-Meteo (modelled)') : '') + (upd ? ' · updated ' + ctx.fmtTime(upd) : '');
+    const place = w.title || (L !== live && L.station) || ctx.venue.city || (ctx.venue.place || '').split(',')[0] || '';
     // a few "today" facts to fill the left column
     const today = [];
     const fact = (g, t) => today.push('<li>' + glyph(g) + '<span>' + t + '</span></li>');
@@ -423,8 +475,8 @@
   }
 
   const VCSS = `
-.w-weather { container-type: size; }
-.w-weather .wxw { display: flex; overflow: hidden; border-radius: calc(var(--k) * 24px); }
+.w-weather, .w-cwStation { container-type: size; }
+.w-weather .wxw, .w-cwStation .wxw { display: flex; overflow: hidden; border-radius: calc(var(--k) * 24px); }
 .wv { flex: 1; display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr); grid-template-rows: minmax(min-content, 1fr) auto; gap: .6em 1.2em; padding: 1em 1.2em .6em; color: #fff; position: relative; }
 .wv::after { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 80% at 0% 0%, rgba(255,255,255,.14), transparent 60%); pointer-events: none; }
 .wv > * { position: relative; z-index: 1; }
@@ -480,6 +532,14 @@
 }
 `;
 
+  const widgetsDef = { weather: {
+        label: 'Weather & safety', uses: ['weather'],
+        defaults: { w: 46, h: 22, size: 34, source: 'Forecast', stationId: '', apiKey: '', fill: true, title: '', bgMode: 'Weather sky', tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, tips: true, color: '' },
+        fields: [['source', 'Weather from', 'sel', ['Forecast', 'Weather station']], ['stationId', 'Weather station ID (blank = the one already set up on another widget or page rule here)', 'text', null, w => w.source === 'Weather station'], ['apiKey', 'Station API key (blank = use the data worker\'s key). Stored in this setup, so anyone who can open the screen maker or a backup can see it', 'password', null, w => w.source === 'Weather station'], ['fill', 'Fill in what the station doesn\'t measure (UV, rain chance, highs and lows, air quality, warnings) from the forecast', 'chk', null, w => w.source === 'Weather station'], ['title', 'Heading (blank = place or station name)', 'text'], ['bgMode', 'Background', 'sel', ['Weather sky', 'Temperature gradient', 'None']], ['size', 'Text size (px)', 'num'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['tips', 'Temperature & sun tips', 'chk'], ['color', 'Colour', 'color']],
+        // station readings load in the background: repaint the widget when they change
+        tick(el, w, ctx) { if (w.source !== 'Weather station') return; const h = visualHTML(w, ctx); if (el._h !== h) { el.innerHTML = h; el._h = h; } },
+        render: (w, ctx, p) => '<div class="wxw" data-grow="2.2" data-fs="' + (+w.size || 30) + '" style="font-size:calc(var(--k) * ' + (+w.size || 30) + 'px);color:' + ctx.esc(w.color || p.ink) + ';--acc:' + ctx.esc(p.accent) + '">' + visualHTML(w, ctx) + '</div>'
+      } };
   VenueScroller.addon({
     id: 'weather',
     name: 'Weather & safety',
@@ -515,17 +575,13 @@
       }
       c.pages.forEach(p => p.widgets.forEach(x => { delete x.heatTips; delete x.uvTips; if (x.type === 'weather') { delete x.look; delete x.tTemp; } }));
     },
-    widgets: {
-      weather: {
-        label: 'Weather & safety', uses: ['weather'],
-        defaults: { w: 46, h: 22, size: 34, bgMode: 'Weather sky', tHum: true, tWind: true, tUV: true, tAQ: true, actions: true, tips: true, color: '' },
-        fields: [['bgMode', 'Background', 'sel', ['Weather sky', 'Temperature gradient', 'None']], ['size', 'Text size (px)', 'num'], ['tHum', 'Humidity', 'chk'], ['tWind', 'Wind', 'chk'], ['tUV', 'UV', 'chk'], ['tAQ', 'Air quality', 'chk'], ['actions', 'Safety actions', 'chk'], ['tips', 'Temperature & sun tips', 'chk'], ['color', 'Colour', 'color']],
-        render: (w, ctx, p) => '<div class="wxw" data-grow="2.2" data-fs="' + (+w.size || 30) + '" style="font-size:calc(var(--k) * ' + (+w.size || 30) + 'px);color:' + ctx.esc(w.color || p.ink) + ';--acc:' + ctx.esc(p.accent) + '">' + visualHTML(w, ctx) + '</div>'
-      }
-    },
+    widgets: { weather: widgetsDef.weather },
     css: VCSS,
     templates: { weather: { name: 'Weather & safety', make: W => [W('weather', 0, 0, 48, 27, { size: 36 })] } }
   });
 
-  window.LiveData = { test, searchPlace, get: () => live, safety, DEFAULT_SAFETY };
+  const stationW = w => Object.assign({}, w, { source: 'Weather station' });
+  window.LiveData = { test, searchPlace, get: () => live, safety, DEFAULT_SAFETY,
+    // the same page as the Weather & safety widget, fed by a weather station (used by add-ons such as the CW weather station)
+    stationRender: (w, ctx, p) => widgetsDef.weather.render(stationW(w), ctx, p), stationTick: (el, w, ctx) => widgetsDef.weather.tick(el, stationW(w), ctx) };
 })();

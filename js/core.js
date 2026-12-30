@@ -235,7 +235,7 @@
       station: () => {
         const pick = (id, key) => { id = String(id || '').trim(); return id ? { id, key: String(key || '').trim() } : null; };
         let f = null;
-        for (const pg of ((cfg && cfg.pages) || [])) for (const w of (pg.widgets || [])) { if (w.type === 'cwStation' && !f) f = pick(w.stationId, w.apiKey); }
+        for (const pg of ((cfg && cfg.pages) || [])) for (const w of (pg.widgets || [])) { if ((w.type === 'cwStation' || (w.type === 'weather' && w.source === 'Weather station')) && !f) f = pick(w.stationId, w.apiKey); }
         for (const pg of ((cfg && cfg.pages) || [])) { const r = pg.weather; if (!f && r && r.source === 'station') f = pick(r.stationId, r.stationKey); }
         for (const pg of ((cfg && cfg.pages) || [])) { const r = pg.bgWx; if (!f && r && r.source === 'station') f = pick(r.stationId, r.stationKey); }
         return f || { id: '', key: '' };
